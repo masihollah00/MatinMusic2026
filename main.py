@@ -561,9 +561,29 @@ async def main():
             return
         next_row = queue_rows(message.chat.id)
         if not next_row:
+            if calls:
+                try:
+                    await calls.leave_call(message.chat.id)
+                except Exception:
+                    pass
             await safe_answer(message, f"⏭ درخواست «{row['title']}» از صف برداشته شد؛ صف بعدی خالی است.")
             return
-        await safe_answer(message, f"⏭ درخواست قبلی رد شد. مورد بعدی در صف: <b>{next_row[0]['title']}</b>\nبرای پخش فایل، روی درخواست صوتی موردنظر ریپلای کنید و «پخش» بنویسید.", parse_mode=ParseMode.HTML)
+        started = False
+        if calls and MediaStream:
+            try:
+                local = await bot.download_media(
+                    next_row[0]["file_id"],
+                    file_name=str(MEDIA / f"{message.chat.id}_{next_row[0]['id']}")
+                )
+                if local:
+                    await calls.play(message.chat.id, MediaStream(local))
+                    started = True
+            except Exception as exc:
+                log.warning("Could not start next queued item in %s: %s", message.chat.id, exc)
+        state = "پخش مورد بعدی آغاز شد." if started else "مورد بعدی در صف قرار دارد؛ شروع پخش آن تأیید نشد."
+        await safe_answer(message,
+            f"⏭ درخواست قبلی رد شد.\\n🎵 <b>{next_row[0]['title']}</b>\\n{state}",
+            parse_mode=ParseMode.HTML)
 
     @bot.on_message((filters.command(["play"]) | filters.regex(r"^پخش$")) & filters.group)
     async def play_handler(_, message):
