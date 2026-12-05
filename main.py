@@ -493,7 +493,8 @@ async def main():
         from pytgcalls.types import MediaStream, StreamEnded
         calls = PyTgCalls(player)
     except Exception as exc:
-        log.exception("PyTgCalls import failed; playback is disabled: %s", exc)
+        log.exception("PyTgCalls is required but could not be loaded: %s", exc)
+        raise RuntimeError("PyTgCalls failed to load. Reinstall dependencies from requirements.txt before starting the bot.") from exc
 
     await bot.start()
     await player.start()
