@@ -7,6 +7,9 @@ A Persian-first Telegram music bot with Persian menus, persistent group queues, 
 
 ## Guides
 
+- [Mini App — سایبری، دستورات قابل کپی و خرید مستقیم](webapp/index.html)
+- [راهنمای انتشار و اتصال Mini App به تلگرام](docs/MINI_APP_SETUP_FA.md)
+
 - [راهنمای کاربران فارسی](docs/USER_GUIDE_FA.md)
 - [راهنمای مالک و راه‌اندازی فارسی](docs/OWNER_GUIDE_FA.md)
 - [راهنمای نصب روی Wispbyte](docs/WISPBYTE_SETUP_FA.md)
