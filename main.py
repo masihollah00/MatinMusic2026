@@ -629,7 +629,7 @@ async def main():
         audit(message.from_user.id, "vip_grant", target, f"months={months};expires={expiry}")
         await safe_answer(message, f"✅ عضویت {PLANS[months]} برای <code>{target}</code> تا <b>{fmt_date(expiry)}</b> فعال شد.", parse_mode=ParseMode.HTML)
 
-    @bot.on_message(filters.command(["grantdays", "فعال‌سازی"]) | filters.regex(r"^/?شارژ\s+"))
+    @bot.on_message(filters.command(["grantdays", "فعال‌سازی"]) | filters.regex(r"^/?شارژ\s+") | filters.regex(r"^/?فعال‌سازی\s+"))
     async def grant_days_handler(_, message):
         if not await owner_only(message):
             return
