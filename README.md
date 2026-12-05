@@ -1,78 +1,51 @@
-# MATIN MUSIC 2026
-### Persian Telegram Group Voice-Chat Music Bot
+# MATIN MUSIC VIP
+### Persian Telegram Group Music Bot
 
-A Persian-first Telegram music bot project focused on reliable group voice-chat playback, per-chat queues, premium listening features, subscription management, and owner administration.
+A Persian-first Telegram music bot with polished menus, persistent group queues, subscription administration, owner controls, and a PyTgCalls integration path.
 
-> **Current status:** foundational repository scaffold and product specifications. This is not yet a completed or production-ready music player. Voice playback handlers, queue engine, database, VIP enforcement, admin panel, payment workflows, and end-to-end tests still need implementation and verification.
+> **Release status:** Early functional build, not production-complete. The current code implements Persian menus, SQLite persistence, VIP status/manual grants, owner/admin commands, and group request queues. Automatic voice-chat creation, robust stream lifecycle/auto-advance, title-based catalogue search, online payments, and several premium extras are still pending real implementation and tests.
 
-## Product documentation
+## Guides
 
-- [VIP feature catalogue](docs/VIP_FEATURE_CATALOG.md) — comprehensive planned feature set
-- [Implementation plan](docs/IMPLEMENTATION_PLAN.md) — architecture and staged delivery
-- [Product roadmap](docs/PRODUCT_ROADMAP.md) — milestones and acceptance criteria
+- [راهنمای کاربران فارسی](docs/USER_GUIDE_FA.md)
+- [راهنمای مالک و راه‌اندازی فارسی](docs/OWNER_GUIDE_FA.md)
+- [VIP feature catalogue](docs/VIP_FEATURE_CATALOG.md)
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [Product roadmap](docs/PRODUCT_ROADMAP.md)
 
-## Planned capabilities
+## Implemented in the current build
 
-- Persian command interface: `پخش`, `مکث`, `ادامه`, `بعدی`, `توقف`, `صف`
-- Per-group playback queues and isolated playback state
-- Automatic next-track transition and idle cleanup
-- Playlists, favourites, shuffle, repeat, DJ roles, and vote-to-skip
-- Owner/admin roles, audit history, usage statistics
-- Configurable 2, 3, 6, and 12-month subscription plans
-- Verified payment-provider integration after a provider is selected
-- Clear Persian help and operational error messages
+- Persian start, help, VIP, and account-status screens
+- Inline navigation menu
+- SQLite records for users, groups, admins, subscriptions, queue, and audit entries
+- Owner-only VIP grant/revoke and admin management
+- Configurable plan display for 2, 3, 6, and 12 months
+- Group queue storage, queue display, item removal, and clear
+- Reply-to-audio-file request flow
+- PyTgCalls startup and a best-effort attempt to play in an already active voice chat
 
-## Voice-chat requirement
+## Not yet production-ready
 
-Telegram Bot API tokens alone cannot provide group voice-chat audio streaming. This project uses two clients:
+- Automatic creation/start of a Telegram voice chat
+- Reliable automatic next-track handling on stream-end events
+- Fully working pause/resume and stream controls
+- Online title search and a lawful licensed music source
+- Online payment gateway and server-side payment verification
+- Playlists, favourites, referral system, scheduled sessions, and advanced analytics
+- Automated and real-group integration tests
 
-1. A Bot API client for commands and bot messages.
-2. An MTProto user client, authenticated through `API_ID`, `API_HASH`, and `PLAYER_SESSION_STRING`, for voice-chat participation, together with PyTgCalls.
+Do not sell or advertise pending items as working VIP benefits.
 
-The MTProto account must be permitted to join and participate in the target group's voice chat. Group permissions and Telegram-side restrictions can prevent playback. The bot must report such failures honestly; it must never claim that playback started when it did not.
+## Requirements
 
-## Repository layout
+Python 3.11+, a Telegram Bot API token, Telegram API ID/hash, and an authorized MTProto session string for the player account. The player account must be able to join the target group's active voice chat.
 
-```text
-.
-├── main.py
-├── requirements.txt
-├── Procfile
-├── .env.example
-├── .gitignore
-└── docs/
-    ├── PRODUCT_ROADMAP.md
-    ├── VIP_FEATURE_CATALOG.md
-    └── IMPLEMENTATION_PLAN.md
-```
+## Setup
 
-## Local setup
+1. Install: `pip install -r requirements.txt`
+2. Copy `.env.example` to `.env`.
+3. Configure `BOT_TOKEN`, `API_ID`, `API_HASH`, `PLAYER_SESSION_STRING`, and `OWNER_ID`.
+4. Run as a persistent worker: `python main.py`.
+5. Mount persistent storage for `data/`.
 
-1. Use Python 3.11 or a compatible version supported by the installed Pyrogram/PyTgCalls releases.
-2. Install dependencies: `pip install -r requirements.txt`
-3. Copy `.env.example` to `.env` and fill in the required Telegram credentials.
-4. Keep `.env`, session strings, and session files private. Never commit them.
-5. Start the worker with `python main.py`.
-
-Required environment variables:
-
-- `BOT_TOKEN`
-- `API_ID`
-- `API_HASH`
-- `PLAYER_SESSION_STRING`
-
-`OWNER_ID` is used by the planned owner tools. Database and payment settings are configurable through environment variables as their modules are implemented.
-
-## Hosting
-
-Run as a persistent worker process. The service must not sleep while playback is expected, and persistent storage is required for the database and any durable state. Configure environment variables in the hosting dashboard, not in source files.
-
-## Security and integrity
-
-- Never commit Telegram tokens, MTProto session strings, payment secrets, or private user data.
-- Use server-side verification for payment callbacks; a payment screenshot is not proof of payment.
-- Validate admin actions against Telegram user IDs and role permissions.
-- Use only audio sources that the operator is authorized to access and stream.
-- Do not expose private session material in logs or error messages.
-
-Features must be marked complete only after implementation, automated checks where applicable, and testing in a real private Telegram group.
+Never commit tokens or session strings. Configure secrets only in the hosting dashboard. Use only audio sources authorized for the intended use.
