@@ -58,6 +58,11 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(len(main.playlist_tracks(second["id"])), 0)
         self.assertEqual(main.playlist_get(21, "Road Trip")["id"], first["id"])
 
+    def test_settings_are_persistent(self):
+        main.set_setting("plan_prices_text", "پلن آزمایشی")
+        self.assertEqual(main.get_setting("plan_prices_text"), "پلن آزمایشی")
+        self.assertEqual(main.get_setting("missing", "default"), "default")
+
     def test_subscription_expiry_only_counts_active_future_rows(self):
         now = 2_000_000_000
         with main.db() as con:
