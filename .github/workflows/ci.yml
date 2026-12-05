@@ -26,11 +26,11 @@ jobs:
           import re
           from pathlib import Path
           html = Path("webapp/index.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script(?:\\s[^>]*)?>([\\s\\S]*?)</script>", html, re.I)
-          scripts = [script for script in scripts if script.strip()]
-          assert scripts, "No inline JavaScript found"
-          Path("/tmp/matin-webapp.js").write_text("\\n".join(scripts), encoding="utf-8")
-          groups = re.findall(r'"category":"[^"]+","names":\\[(.*?)\\]\\}', html)
+          scripts = html.split("<script>", 1)
+          assert len(scripts) == 2, "Expected one inline script"
+          script = scripts[1].split("</script>", 1)[0]
+          Path("/tmp/matin-webapp.js").write_text(script, encoding="utf-8")
+          groups = re.findall(r'"category":"[^"]+","names":\[(.*?)\]\}', html)
           count = sum(len(re.findall(r'"[^"]+"', group)) for group in groups)
           assert count == 200, f"Expected 200 features, found {count}"
           print(f"Mini App: {count} feature entries")
