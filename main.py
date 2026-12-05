@@ -90,6 +90,20 @@ def init_db() -> None:
           created_at INTEGER NOT NULL, UNIQUE(user_id,file_id)
         );
         CREATE INDEX IF NOT EXISTS idx_favorites_user ON favorites(user_id,id);
+        CREATE TABLE IF NOT EXISTS playlists(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+          name TEXT NOT NULL, created_at INTEGER NOT NULL,
+          UNIQUE(user_id,name)
+        );
+        CREATE TABLE IF NOT EXISTS playlist_tracks(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, playlist_id INTEGER NOT NULL,
+          file_id TEXT NOT NULL, title TEXT NOT NULL, duration INTEGER DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          UNIQUE(playlist_id,file_id),
+          FOREIGN KEY(playlist_id) REFERENCES playlists(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_playlists_user ON playlists(user_id,id);
+        CREATE INDEX IF NOT EXISTS idx_playlist_tracks ON playlist_tracks(playlist_id,id);
         CREATE TABLE IF NOT EXISTS audit(
           id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER NOT NULL,
           action TEXT NOT NULL, target_id INTEGER, details TEXT,
@@ -180,6 +194,50 @@ def favorite_get(user_id: int, position: int):
             "SELECT * FROM favorites WHERE user_id=? ORDER BY id DESC LIMIT 1 OFFSET ?",
             (user_id, position - 1),
         ).fetchone()
+
+def playlist_create(user_id: int, name: str):
+    clean = name.strip()[:60]
+    if not clean:
+        return None
+    with db() as con:
+        con.execute(
+            "INSERT OR IGNORE INTO playlists(user_id,name,created_at) VALUES(?,?,?)",
+            (user_id, clean, int(time.time())),
+        )
+        return con.execute(
+            "SELECT * FROM playlists WHERE user_id=? AND name=?", (user_id, clean)
+        ).fetchone()
+
+def playlist_rows(user_id: int):
+    with db() as con:
+        return con.execute(
+            """SELECT p.*, COUNT(t.id) AS track_count
+            FROM playlists p LEFT JOIN playlist_tracks t ON t.playlist_id=p.id
+            WHERE p.user_id=? GROUP BY p.id ORDER BY p.id DESC""",
+            (user_id,),
+        ).fetchall()
+
+def playlist_get(user_id: int, name: str):
+    with db() as con:
+        return con.execute(
+            "SELECT * FROM playlists WHERE user_id=? AND name=?",
+            (user_id, name.strip()),
+        ).fetchone()
+
+def playlist_add_track(playlist_id: int, file_id: str, title: str, duration: int) -> bool:
+    with db() as con:
+        cur = con.execute(
+            "INSERT OR IGNORE INTO playlist_tracks(playlist_id,file_id,title,duration,created_at) VALUES(?,?,?,?,?)",
+            (playlist_id, file_id, title[:180], duration, int(time.time())),
+        )
+        return cur.rowcount > 0
+
+def playlist_tracks(playlist_id: int):
+    with db() as con:
+        return con.execute(
+            "SELECT * FROM playlist_tracks WHERE playlist_id=? ORDER BY id",
+            (playlist_id,),
+        ).fetchall()
 
 def queue_add(chat_id: int, user_id: int, user_name: str, file_id: str, title: str, duration: int):
     with db() as con:
@@ -706,6 +764,88 @@ async def main():
                 if rows and rows[0]["id"] == item_id:
                     if not await start_queue_item(message.chat.id, rows[0]):
                         await safe_answer(message, "⚠️ به صف اضافه شد، اما پخش شروع نشد.")
+
+    @bot.on_message(filters.command(["playlist"]) | filters.regex(r"^پلی‌لیست(?:\s|$)"))
+    async def playlist_handler(_, message):
+        if not message.from_user:
+            return
+        args = (message.text or "").split(maxsplit=2)
+        action = args[1].lower() if len(args) > 1 else "list"
+        if action in ("list", "فهرست", "لیست"):
+            rows = playlist_rows(message.from_user.id)
+            if not rows:
+                await safe_answer(message, "🎼 هنوز پلی‌لیستی نساخته‌اید.\nساخت: <code>/playlist create نام</code>")
+                return
+            lines = ["🎼 <b>پلی‌لیست‌های شما</b>", "━━━━━━━━━━━━━━━━━━"]
+            for row in rows[:20]:
+                lines.append(f"• {html.escape(row['name'])} — {row['track_count']} آهنگ")
+            await safe_answer(message, "\n".join(lines), parse_mode=ParseMode.HTML)
+            return
+        if action in ("create", "ایجاد", "ساخت"):
+            if len(args) < 3:
+                await safe_answer(message, "فرمت: <code>/playlist create نام پلی‌لیست</code>")
+                return
+            row = playlist_create(message.from_user.id, args[2])
+            await safe_answer(message, f"✅ پلی‌لیست «{html.escape(row['name'])}» آماده است.", parse_mode=ParseMode.HTML)
+            return
+        if action in ("add", "افزودن", "اضافه"):
+            if len(args) < 3 or not message.reply_to_message:
+                await safe_answer(message, "برای افزودن آهنگ: روی فایل صوتی ریپلای کنید و بنویسید <code>/playlist add نام</code>.")
+                return
+            playlist = playlist_get(message.from_user.id, args[2])
+            if not playlist:
+                await safe_answer(message, "این پلی‌لیست پیدا نشد؛ ابتدا آن را بسازید.")
+                return
+            found = extract_media(message.reply_to_message)
+            if not found:
+                await safe_answer(message, "پیام ریپلای‌شده فایل صوتی معتبر ندارد.")
+                return
+            media, title, duration = found
+            added = playlist_add_track(playlist["id"], media.file_id, title, duration)
+            await safe_answer(message, "✅ آهنگ به پلی‌لیست اضافه شد." if added else "این آهنگ قبلاً در پلی‌لیست وجود دارد.")
+            return
+        if action in ("play", "پخش") and len(args) >= 3:
+            if message.chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP):
+                await safe_answer(message, "پخش پلی‌لیست فقط داخل گروه انجام می‌شود.")
+                return
+            playlist = playlist_get(message.from_user.id, args[2])
+            if not playlist:
+                await safe_answer(message, "این پلی‌لیست پیدا نشد.")
+                return
+            tracks = playlist_tracks(playlist["id"])
+            if not tracks:
+                await safe_answer(message, "این پلی‌لیست هنوز آهنگی ندارد.")
+                return
+            with db() as con:
+                count = con.execute("SELECT COUNT(*) n FROM queue WHERE chat_id=?", (message.chat.id,)).fetchone()["n"]
+            if count + len(tracks) > MAX_QUEUE:
+                await safe_answer(message, f"صف ظرفیت کافی ندارد؛ ظرفیت آزاد فعلی: {MAX_QUEUE-count}.")
+                return
+            register_group(message.chat)
+            added = 0
+            for track in tracks:
+                try:
+                    queue_add(message.chat.id, message.from_user.id,
+                              message.from_user.first_name or str(message.from_user.id),
+                              track["file_id"], track["title"], track["duration"])
+                    added += 1
+                except ValueError:
+                    break
+            await safe_answer(message, f"🎼 تعداد {added} آهنگ از پلی‌لیست به صف گروه اضافه شد.")
+            if count == 0 and added:
+                lock = playback_locks.setdefault(message.chat.id, asyncio.Lock())
+                async with lock:
+                    rows = queue_rows(message.chat.id)
+                    if rows and not await start_queue_item(message.chat.id, rows[0]):
+                        await safe_answer(message, "⚠️ پلی‌لیست به صف اضافه شد، اما پخش شروع نشد.")
+            return
+        await safe_answer(message,
+            "🎼 <b>راهنمای پلی‌لیست</b>\n"
+            "<code>/playlist create نام</code> ساخت\n"
+            "<code>/playlist add نام</code> افزودن فایل ریپلای‌شده\n"
+            "<code>/playlist list</code> نمایش فهرست\n"
+            "<code>/playlist play نام</code> پخش در گروه",
+            parse_mode=ParseMode.HTML)
 
     @bot.on_message((filters.command(["queue"]) | filters.regex(r"^صف$")) & filters.group)
     async def queue_handler(_, message):
