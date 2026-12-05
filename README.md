@@ -1,18 +1,25 @@
 # MATIN MUSIC 2026
 ### Persian Telegram Group Voice-Chat Music Bot
 
-A Persian-first Telegram music bot project focused on reliable group voice-chat playback, per-chat queues, subscription management, and owner administration.
+A Persian-first Telegram music bot project focused on reliable group voice-chat playback, per-chat queues, premium listening features, subscription management, and owner administration.
 
-> **Current status:** foundational repository scaffold. This is not yet a completed or production-ready music player. Voice playback handlers, queue engine, admin panel, subscription workflows, and end-to-end tests still need implementation and verification.
+> **Current status:** foundational repository scaffold and product specifications. This is not yet a completed or production-ready music player. Voice playback handlers, queue engine, database, VIP enforcement, admin panel, payment workflows, and end-to-end tests still need implementation and verification.
+
+## Product documentation
+
+- [VIP feature catalogue](docs/VIP_FEATURE_CATALOG.md) — comprehensive planned feature set
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md) — architecture and staged delivery
+- [Product roadmap](docs/PRODUCT_ROADMAP.md) — milestones and acceptance criteria
 
 ## Planned capabilities
 
 - Persian command interface: `پخش`, `مکث`, `ادامه`, `بعدی`, `توقف`, `صف`
 - Per-group playback queues and isolated playback state
-- Automatic next-track handling and idle cleanup
+- Automatic next-track transition and idle cleanup
+- Playlists, favourites, shuffle, repeat, DJ roles, and vote-to-skip
 - Owner/admin roles, audit history, usage statistics
 - Configurable 2, 3, 6, and 12-month subscription plans
-- Payment-provider integration only after server-side payment verification is implemented
+- Verified payment-provider integration after a provider is selected
 - Clear Persian help and operational error messages
 
 ## Voice-chat requirement
@@ -22,7 +29,7 @@ Telegram Bot API tokens alone cannot provide group voice-chat audio streaming. T
 1. A Bot API client for commands and bot messages.
 2. An MTProto user client, authenticated through `API_ID`, `API_HASH`, and `PLAYER_SESSION_STRING`, for voice-chat participation, together with PyTgCalls.
 
-The MTProto account must be permitted to join and participate in the target group's voice chat. The group must support voice chats, and Telegram-side restrictions can prevent playback. The bot must report such failures honestly; it must never claim that playback started when it did not.
+The MTProto account must be permitted to join and participate in the target group's voice chat. Group permissions and Telegram-side restrictions can prevent playback. The bot must report such failures honestly; it must never claim that playback started when it did not.
 
 ## Repository layout
 
@@ -34,7 +41,9 @@ The MTProto account must be permitted to join and participate in the target grou
 ├── .env.example
 ├── .gitignore
 └── docs/
-    └── PRODUCT_ROADMAP.md
+    ├── PRODUCT_ROADMAP.md
+    ├── VIP_FEATURE_CATALOG.md
+    └── IMPLEMENTATION_PLAN.md
 ```
 
 ## Local setup
@@ -66,6 +75,4 @@ Run as a persistent worker process. The service must not sleep while playback is
 - Use only audio sources that the operator is authorized to access and stream.
 - Do not expose private session material in logs or error messages.
 
-## Development
-
-See [docs/PRODUCT_ROADMAP.md](docs/PRODUCT_ROADMAP.md) for staged implementation and acceptance checks. Features must be marked complete only after they have been exercised in a real test group.
+Features must be marked complete only after implementation, automated checks where applicable, and testing in a real private Telegram group.
