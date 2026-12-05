@@ -26,3 +26,4 @@ jobs:
           test -f .env.example
           test -f docs/USER_GUIDE_FA.md
           test -f docs/OWNER_GUIDE_FA.md
+          test -f tests/test_core.py
