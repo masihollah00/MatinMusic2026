@@ -27,7 +27,7 @@ from typing import Optional
 from dotenv import load_dotenv
 from pyrogram import Client, filters
 from pyrogram.enums import ChatType, ParseMode
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 load_dotenv()
 BASE = Path(__file__).resolve().parent
@@ -50,6 +50,7 @@ DB_PATH = Path(os.getenv("DB_PATH", str(DATA / "matinmusic.sqlite3")))
 MAX_QUEUE = int(os.getenv("MAX_QUEUE_PER_GROUP", "30"))
 PLANS = {2: "۲ ماهه", 3: "۳ ماهه", 6: "۶ ماهه", 12: "۱۲ ماهه"}
 PRICE_TEXT = os.getenv("PLAN_PRICES_TEXT", "قیمت هر پلن از پنل مالک تنظیم می‌شود.")
+MINI_APP_URL = os.getenv("MINI_APP_URL", "https://masihollah00.github.io/MatinMusic2026/").strip()
 DB_LOCK = asyncio.Lock()
 
 def db() -> sqlite3.Connection:
@@ -293,7 +294,7 @@ def pretty_duration(seconds: int) -> str:
         return "نامشخص"
     return f"{seconds // 60:02d}:{seconds % 60:02d}"
 
-def home_keyboard(is_owner: bool = False):
+def home_keyboard(is_owner: bool = False, mini_app: bool = True):
     rows = [
         [InlineKeyboardButton("🎧 راهنمای پخش", callback_data="help_play"),
          InlineKeyboardButton("💎 عضویت VIP", callback_data="vip")],
@@ -301,6 +302,8 @@ def home_keyboard(is_owner: bool = False):
          InlineKeyboardButton("📊 وضعیت من", callback_data="my_status")],
         [InlineKeyboardButton("👑 امکانات ویژه", callback_data="features")],
     ]
+    if mini_app and MINI_APP_URL.startswith("https://"):
+        rows.insert(0, [InlineKeyboardButton("🚀 ورود به مینی‌اپ VIP", web_app=WebAppInfo(url=MINI_APP_URL))])
     if is_owner:
         rows.append([InlineKeyboardButton("🛠 پنل مالک", callback_data="owner")])
     return InlineKeyboardMarkup(rows)
@@ -519,7 +522,7 @@ async def main():
         register_group(message.chat)
         await message.reply_text(WELCOME + "\n\n" + HELP_TEXT,
                                  parse_mode=ParseMode.HTML,
-                                 reply_markup=home_keyboard())
+                                 reply_markup=home_keyboard(mini_app=False))
 
     @bot.on_callback_query()
     async def callback_handler(_, query):
