@@ -571,21 +571,21 @@ async def main():
                                           parse_mode=ParseMode.HTML)
         elif data in ("help_play", "commands"):
             await query.message.edit_text(HELP_TEXT, reply_markup=InlineKeyboardMarkup(
-                [[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]),
+                [[InlineKeyboardButton("🏠 بازگشت به داشبورد", callback_data="home")]]),
                 parse_mode=ParseMode.HTML)
         elif data == "vip":
             await query.message.edit_text(vip_text(uid), reply_markup=InlineKeyboardMarkup(
-                [[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]),
+                [[InlineKeyboardButton("🏠 بازگشت به داشبورد", callback_data="home")]]),
                 parse_mode=ParseMode.HTML)
         elif data == "features":
             await query.message.edit_text(FEATURE_TEXT, reply_markup=InlineKeyboardMarkup(
-                [[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]),
+                [[InlineKeyboardButton("🏠 بازگشت به داشبورد", callback_data="home")]]),
                 parse_mode=ParseMode.HTML)
         elif data == "my_status":
             exp = vip_expiry(uid)
             body = ("💎 عضویت VIP شما تا " + fmt_date(exp) + " فعال است.") if exp else "▫️ در حال حاضر عضویت VIP فعالی ندارید."
             await query.message.edit_text("📈 <b>داشبورد وضعیت حساب</b>\n\n" + body,
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]),
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت به داشبورد", callback_data="home")]]),
                 parse_mode=ParseMode.HTML)
         elif data.startswith("owner") and uid != OWNER_ID:
             await query.answer("🔒 این بخش فقط برای مالک اصلی فعال است.", show_alert=True)
