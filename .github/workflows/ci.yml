@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  syntax:
+  token-only-bot:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,10 +16,14 @@ jobs:
           python-version: "3.11"
       - name: Compile Python source
         run: python -m py_compile main.py
-      - name: Install all runtime dependencies
+      - name: Install runtime dependencies
         run: python -m pip install -r requirements.txt
-      - name: Verify PyTgCalls runtime imports
-        run: python -c "from pytgcalls import PyTgCalls; from pytgcalls.types import MediaStream, StreamEnded; print('PyTgCalls imports OK')"
+      - name: Verify token-only Bot API imports
+        run: python -c "from telegram.ext import Application, CommandHandler; from telegram import InlineKeyboardMarkup; print('Telegram Bot API imports OK')"
+      - name: Verify token-only source has no MTProto startup requirements
+        run: |
+          ! grep -Eq 'API_ID|API_HASH|PLAYER_SESSION_STRING|from pyrogram|pytgcalls' main.py
+          grep -q 'BOT_TOKEN' main.py
       - name: Validate Mini App JavaScript and feature count
         run: |
           python - <<'PY'
