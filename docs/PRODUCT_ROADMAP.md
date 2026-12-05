@@ -1,48 +1,44 @@
 # Product Roadmap
 
-This roadmap separates the project into testable delivery stages. A feature is not complete merely because a command or button exists.
+Status reflects code currently committed. A checkbox is marked complete only when the corresponding behavior exists in the repository; production acceptance still requires live testing.
 
 ## Stage 1 — Foundation
-- [x] Secure environment-variable template and Git ignore rules
-- [x] Python worker entry point with separate Bot API and MTProto clients
-- [ ] Startup validation and structured health reporting
-- [ ] Persistent database schema and migrations
+- [x] Environment template and Git ignore rules
+- [x] Separate Bot API and MTProto client startup
+- [x] SQLite persistence for core records
+- [ ] Startup diagnostics, migrations, backup/restore, and CI tests
 
-## Stage 2 — Playback engine
-- [ ] Initialize and manage PyTgCalls lifecycle
-- [ ] Join an eligible group's active voice chat on a valid play request
-- [ ] Search and resolve permitted audio sources
-- [ ] Per-chat queue, skip, pause, resume, stop, and queue display
-- [ ] Automatic next-track transition and idle leave
-- [ ] Per-chat locks, cancellation, and recovery after errors
+## Stage 2 — Current bot experience
+- [x] Persian start/help/VIP/status menus
+- [x] Inline navigation and copyable command guide
+- [x] Owner-only VIP grant/revoke and admin management
+- [x] Group queue storage, display, remove, and clear
+- [x] Reply-to-audio-file queue request
+- [ ] Complete stream lifecycle, queue playback orchestration, auto-advance, pause/resume, and recovery
+- [ ] Private group integration test
 
-Acceptance: test in a private group with an authorized MTProto account; verify real audio, queue transitions, permission failures, and cleanup.
+## Stage 3 — Premium listening experience
+- [ ] Licensed audio catalogue/search integration
+- [ ] Playlists, favourites, shuffle, repeat
+- [ ] DJ roles, vote-to-skip, request moderation
+- [ ] Scheduled sessions and group preferences
 
-## Stage 3 — Administration
-- [ ] Owner-only control surface and role-based admin permissions
-- [ ] User/group management and audit log
-- [ ] Playback, usage, and error statistics
-- [ ] Persian help and consistent status messages
+## Stage 4 — Owner console and billing
+- [x] Basic owner commands and audit records for privileged actions
+- [ ] Full admin dashboard, transaction history, and analytics
+- [ ] Select a payment provider
+- [ ] Verified callbacks, idempotency, refunds, and billing tests
 
-Acceptance: non-admin users cannot invoke owner actions; every privileged action is logged.
+## Stage 5 — Release hardening
+- [ ] Automated unit/integration tests
+- [ ] Database backup and restore validation
+- [ ] Rate limits, secret redaction, monitoring, and load tests
+- [ ] Real-group acceptance checklist and deployment runbook
 
-## Stage 4 — Subscriptions and payments
-- [ ] Owner-configurable 2/3/6/12-month plans
-- [ ] Start, extend, expire, suspend, and revoke subscriptions
-- [ ] Select a payment provider before implementing its integration
-- [ ] Verify payment callbacks server-side and prevent replay
+## Important constraints
 
-Acceptance: test successful, failed, duplicate, expired, and forged payment callbacks without granting unauthorized access.
-
-## Stage 5 — Reliability and release
-- [ ] Automated unit and integration tests
-- [ ] Persistent database backups and restore procedure
-- [ ] Rate limits, safe logging, and secret rotation guidance
-- [ ] Deployment runbook and real-group acceptance checklist
-
-## Operational constraints
-
-- Bot API alone is insufficient for group voice-chat streaming; MTProto plus PyTgCalls is required.
-- The MTProto account must be authorized and able to join the target voice chat.
-- Hosting must provide a continuously running worker and persistent storage.
-- Never commit secrets or claim a feature is operational before real testing.
+- Bot API alone cannot stream audio into group voice chats; MTProto plus PyTgCalls is required.
+- The player account must be permitted to join the group's active voice chat.
+- The current implementation does not automatically create a voice chat.
+- Online payment is not enabled. Do not collect money until a real provider integration is implemented and tested.
+- Only advertise features that have passed real tests.
