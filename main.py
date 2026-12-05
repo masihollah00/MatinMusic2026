@@ -270,7 +270,9 @@ def owner_help() -> str:
     return (
         "🛠 <b>پنل مدیریت مالک</b>\n"
         "━━━━━━━━━━━━━━━━━━\n"
-        "<code>/grant USER_ID MONTHS</code> فعال‌سازی VIP\n"
+        "<code>/grant USER_ID MONTHS</code> فعال‌سازی بر اساس ماه\n"
+        "<code>/شارژ USER_ID DAYS</code> فعال‌سازی با روز دلخواه\n"
+        "<code>/grantdays USER_ID DAYS</code> فرمان جایگزین شارژ\n"
         "<code>/revoke USER_ID</code> لغو VIP\n"
         "<code>/adminadd USER_ID</code> افزودن مدیر ربات\n"
         "<code>/adminremove USER_ID</code> حذف مدیر ربات\n"
