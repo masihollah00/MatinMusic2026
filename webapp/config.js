@@ -1,7 +1,6 @@
-// Public contact configuration for MATIN MUSIC Mini App.
-// Only public Telegram usernames belong here. Never put bot tokens or session strings here.
+// Public contact settings. Keep all secrets out of this file.
 window.MATIN_CONFIG = {
-  sellerUsername: "", // Example: "seller_account" (without @)
-  matinUsername: "",  // Matin's public Telegram username (without @)
-  botUsername: ""     // Optional bot username
+  sellerUsername: "Amir_jalali110",
+  matinUsername: "",
+  botUsername: ""
 };
