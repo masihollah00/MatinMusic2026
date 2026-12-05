@@ -114,11 +114,19 @@ def main_keyboard(uid):
     if owner(uid): rows.append([InlineKeyboardButton("👑 پنل مالک",callback_data="owner")])
     return InlineKeyboardMarkup(rows)
 
-WELCOME = ("🎼 <b>MATIN MUSIC VIP</b>\n━━━━━━━━━━━━━━━━━━\n"
-           "به مرکز مدیریت موسیقی گروه خوش آمدید.\n\n"
-           "🎧 ثبت و مدیریت درخواست فایل صوتی\n⭐ علاقه‌مندی‌ها و صف گروه\n💎 مدیریت اشتراک VIP\n"
-           "📱 مینی‌اپ و راهنمای فرمان‌ها\n\n"
-           "⚙️ پخش زنده ویس‌چت و جست‌وجوی آنلاین: <b>در حال توسعه</b>")
+WELCOME = ("🎼 <b>MATIN MUSIC | GOLDEN VIP</b>\n"
+           "<i>YOUR MUSIC. YOUR MOMENT.</i>\n"
+           "━━━━━━━━━━━━━━━━━━━━\n"
+           "✨ <b>به تجربه اختصاصی مدیریت موسیقی خوش آمدید</b>\n"
+           "در اینجا می‌توانید درخواست‌های صوتی را ثبت کنید، صف گروه را مدیریت کنید و آرشیو شخصی خود را بسازید.\n\n"
+           "🎧 <b>مرکز موسیقی</b> | ثبت و پیگیری درخواست‌های صوتی\n"
+           "🎚 <b>مدیریت هوشمند صف</b> | کنترل درخواست‌های هر گروه\n"
+           "⭐ <b>آرشیو شخصی</b> | ذخیره و دسترسی به علاقه‌مندی‌ها\n"
+           "💎 <b>باشگاه VIP</b> | مشاهده و پیگیری عضویت\n"
+           "📱 <b>استودیو دیجیتال</b> | ورود به مینی‌اپ\n"
+           "━━━━━━━━━━━━━━━━━━━━\n"
+           "🔎 پخش زنده ویس‌چت، جست‌وجوی آنلاین و پرداخت خودکار: <b>در حال توسعه</b>\n"
+           "👇 <b>برای شروع، یکی از گزینه‌های زیر را انتخاب کنید.</b>")
 HELP = ("🎛 <b>راهنمای MATIN MUSIC</b>\n"
         "• برای ثبت آهنگ، روی فایل صوتی ریپلای کنید و «پخش» بفرستید؛ ربات فایل را در گروه ارسال می‌کند.\n"
         "• <code>/queue</code> نمایش صف ثبت درخواست‌ها\n• <code>/skip</code> حذف درخواست اول (مدیر گروه)\n"
@@ -151,7 +159,7 @@ async def vip_cmd(update, context):
     await reply(update, f"💎 <b>MATIN VIP</b>\n{status}\n\nپلن‌ها: ۲، ۳، ۶ و ۱۲ ماهه\n"
                         "برای درخواست: <code>/buy 2</code>\n"
                         f"قیمت‌ها: {html.escape(setting('prices',PRICE_DEFAULT))}\n"
-                        "پرداخت خودکار: <b>در حال توسعه</b>", parse_mode=ParseMode.HTML)
+                        "━━━━━━━━━━━━━━━━━━━━\n💳 پرداخت آنلاین و تأیید خودکار: <b>در حال توسعه</b>\nفعال‌سازی اشتراک فقط پس از تأیید مالک انجام می‌شود.", parse_mode=ParseMode.HTML)
 
 async def status_cmd(update, context):
     exp=expiry(update.effective_user.id)
@@ -159,23 +167,23 @@ async def status_cmd(update, context):
 
 async def buy_cmd(update, context):
     if not context.args or context.args[0] not in ("2","3","6","12"):
-        await reply(update,"فرمت: /buy 2 یا /buy 3 یا /buy 6 یا /buy 12"); return
+        await reply(update,"💎 <b>انتخاب پلن عضویت</b>\nیکی از فرمان‌های زیر را ارسال کنید:\n<code>/buy 2</code> · دوماهه\n<code>/buy 3</code> · سه‌ماهه\n<code>/buy 6</code> · شش‌ماهه\n<code>/buy 12</code> · دوازده‌ماهه"); return
     await reply(update, f"درخواست پلن {context.args[0]} ماهه ثبت شد. برای هماهنگی با مالک پیام بدهید: https://t.me/fyckiyr")
 
 async def owner_guard(update):
     if not owner(update.effective_user.id):
-        await reply(update,"🔒 این فرمان فقط برای مالک ربات است."); return False
+        await reply(update,"🔒 <b>دسترسی محدود</b>\nاین فرمان فقط در اختیار مالک اصلی ربات قرار دارد."); return False
     return True
 
 async def grant(update, context, days=None):
     if not await owner_guard(update): return
     if len(context.args) < (2 if days is None else 2):
-        await reply(update,"فرمت: /grant USER_ID MONTHS یا /شارژ USER_ID DAYS"); return
+        await reply(update,"🧾 <b>ساختار فرمان صحیح</b>\n<code>/grant USER_ID MONTHS</code> برای ماه\n<code>/grantdays USER_ID DAYS</code> برای روز"); return
     try:
         uid=digits(context.args[0]); amount=digits(context.args[1])
         if amount < 1 or amount > (120 if days is None else 3650): raise ValueError()
     except Exception:
-        await reply(update,"شناسه یا مدت معتبر نیست."); return
+        await reply(update,"⚠️ شناسه کاربر یا مدت اشتراک معتبر نیست. مقادیر را بررسی و دوباره ارسال کنید."); return
     duration = amount*30*86400 if days is None else amount*86400
     now=int(time.time())
     old=expiry(uid)
@@ -330,7 +338,7 @@ async def callback(update, context):
         exp=expiry(uid); text=f"📈 وضعیت حساب: {'فعال تا '+fmt_date(exp) if exp else 'بدون اشتراک فعال'}"; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="features": text=FEATURES; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="owner" and owner(uid):
-        text="👑 پنل مالک\n/grant USER_ID MONTHS\n/شارژ USER_ID DAYS\n/revoke USER_ID\n/adminadd USER_ID\n/adminremove USER_ID\n/stats\n/setprices متن\n/announce متن"
+        text="👑 <b>کنسول مدیریت مالک | MATIN MUSIC</b>\n━━━━━━━━━━━━━━━━━━━━\n💎 <b>مدیریت اشتراک</b>\n<code>/grant USER_ID MONTHS</code> — اعطای اشتراک ماهانه\n<code>/grantdays USER_ID DAYS</code> — اعطای اشتراک روزانه\n<code>/revoke USER_ID</code> — لغو اشتراک\n\n🛡 <b>مدیریت دسترسی مدیران</b>\n<code>/adminadd USER_ID</code> — افزودن مدیر\n<code>/adminremove USER_ID</code> — حذف مدیر\n\n📊 <b>گزارش و تنظیمات</b>\n<code>/stats</code> — آمار سامانه\n<code>/setprices متن</code> — تنظیم متن قیمت‌ها\n<code>/announce متن</code> — ثبت پیام اطلاع‌رسانی در همین گفتگو\n━━━━━━━━━━━━━━━━━━━━\n🔐 دسترسی این بخش فقط برای مالک اصلی فعال است."
         markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     else: text="⛔ این بخش در دسترس نیست."; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     try: await q.edit_message_text(text,parse_mode=ParseMode.HTML,reply_markup=markup)
