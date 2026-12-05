@@ -518,7 +518,7 @@ async def main():
             con.execute("""INSERT INTO subscriptions(user_id,starts_at,expires_at,plan_months,status,granted_by)
                 VALUES(?,?,?,?, 'active', ?)
                 ON CONFLICT(user_id) DO UPDATE SET starts_at=excluded.starts_at,
-                expires_at=excluded.expires_at,plan_months=excluded.plan_months,
+                expires_at=excluded.expires_at,plan_months=excluded.plan_months,duration_days=0,
                 status='active',granted_by=excluded.granted_by""",
                 (target, now, expiry, months, message.from_user.id))
         audit(message.from_user.id, "vip_grant", target, f"months={months};expires={expiry}")
@@ -550,7 +550,7 @@ async def main():
         audit(message.from_user.id, "vip_grant_days", target, f"days={days};expires={expiry}")
         await safe_answer(message, f"✅ اشتراک کاربر <code>{target}</code> به مدت <b>{days}</b> روز فعال شد.\n📅 پایان اشتراک: <b>{fmt_date(expiry)}</b>", parse_mode=ParseMode.HTML)
 
-    @bot.on_message(filters.command(["revoke", "لغواشتراک", "لغو"]))
+    @bot.on_message((filters.command(["revoke", "لغواشتراک", "لغو"]) | filters.regex(r"^لغو\s+\d+$")))
     async def revoke_handler(_, message):
         if not await owner_only(message):
             return
@@ -564,7 +564,7 @@ async def main():
         audit(message.from_user.id, "vip_revoke", target)
         await safe_answer(message, "✅ عضویت لغو شد." if cur.rowcount else "برای این کاربر اشتراک فعالی ثبت نشده است.")
 
-    @bot.on_message(filters.command(["adminadd", "adminremove", "افزودن‌مدیر", "حذف‌مدیر"]))
+    @bot.on_message((filters.command(["adminadd", "adminremove", "افزودن‌مدیر", "حذف‌مدیر"]) | filters.regex(r"^(افزودن‌مدیر|حذف‌مدیر)\s+\d+$")))
     async def admin_handler(_, message):
         if not await owner_only(message):
             return
@@ -573,7 +573,8 @@ async def main():
         if not target or target == OWNER_ID:
             await safe_answer(message, "فرمت: <code>/adminadd USER_ID</code> یا <code>/adminremove USER_ID</code>", parse_mode=ParseMode.HTML)
             return
-        add = message.command[0].lower() in ("adminadd", "افزودن‌مدیر")
+        command_name = (message.command[0] if message.command else args[0]).lower()
+        add = command_name in ("adminadd", "افزودن‌مدیر")
         with db() as con:
             if add:
                 con.execute("INSERT OR REPLACE INTO admins(user_id,added_by,added_at) VALUES(?,?,?)",
@@ -583,7 +584,7 @@ async def main():
         audit(message.from_user.id, "admin_add" if add else "admin_remove", target)
         await safe_answer(message, "✅ دسترسی مدیر ثبت شد." if add else "✅ دسترسی مدیر حذف شد.")
 
-    @bot.on_message(filters.command(["stats", "آمار"]))
+    @bot.on_message(filters.command(["stats", "آمار"]) | filters.regex(r"^آمار$"))
     async def stats_handler(_, message):
         if not await owner_only(message):
             return
@@ -619,12 +620,12 @@ async def main():
             return
         lines = ["🎼 <b>صف پخش MATIN MUSIC</b>", "━━━━━━━━━━━━━━━━━━"]
         for i, row in enumerate(rows[:20], 1):
-            lines.append(f"{i}. {row['title'][:70]} — <i>{row['requester_name'][:30]}</i>")
+            lines.append(f"{i}. {html.escape(row['title'][:70])} — <i>{html.escape(row['requester_name'][:30])}</i>")
         if len(rows) > 20:
             lines.append(f"… و {len(rows)-20} درخواست دیگر")
         await safe_answer(message, "\n".join(lines), parse_mode=ParseMode.HTML)
 
-    @bot.on_message(filters.command(["remove", "حذف‌ازصف"]) & filters.group)
+    @bot.on_message((filters.command(["remove", "حذف‌ازصف"]) | filters.regex(r"^حذف‌ازصف\s+\d+$")) & filters.group)
     async def remove_handler(_, message):
         if not await admin_or_group_admin(bot, message):
             return
@@ -636,7 +637,7 @@ async def main():
         await safe_answer(message, "✅ درخواست از صف حذف شد." if queue_remove(message.chat.id, pos)
                           else "این شماره در صف وجود ندارد.")
 
-    @bot.on_message(filters.command(["clear", "stop", "پاکسازی", "توقف"]) & filters.group)
+    @bot.on_message((filters.command(["clear", "stop", "پاکسازی", "توقف"]) | filters.regex(r"^(پاکسازی|توقف)$")) & filters.group)
     async def clear_handler(_, message):
         if not await admin_or_group_admin(bot, message):
             return
@@ -670,7 +671,7 @@ async def main():
             started = await start_queue_item(message.chat.id, rows[0])
         state = "پخش مورد بعدی آغاز شد." if started else "مورد بعدی در صف ماند، اما شروع پخش ناموفق بود."
         await safe_answer(message,
-            f"⏭ درخواست قبلی رد شد.\n🎵 <b>{rows[0]['title']}</b>\n{state}",
+            f"⏭ درخواست قبلی رد شد.\n🎵 <b>{html.escape(rows[0]['title'])}</b>\n{state}",
             parse_mode=ParseMode.HTML)
 
     @bot.on_message((filters.command(["play"]) | filters.regex(r"^پخش$")) & filters.group)
@@ -696,7 +697,7 @@ async def main():
             await safe_answer(message, f"⚠️ {exc}")
             return
         await safe_answer(message,
-            f"✅ <b>به صف اضافه شد</b>\n🎵 {title[:100]}\n⏱ {pretty_duration(duration)}\n📍 جایگاه در صف: <b>{position}</b>\n🆔 <code>{item_id}</code>",
+            f"✅ <b>به صف اضافه شد</b>\n🎵 {html.escape(title[:100])}\n⏱ {pretty_duration(duration)}\n📍 جایگاه در صف: <b>{position}</b>\n🆔 <code>{item_id}</code>",
             parse_mode=ParseMode.HTML)
         # Actual streaming is started only when PyTgCalls is available and the
         # MTProto account is already in a compatible active group voice chat.
