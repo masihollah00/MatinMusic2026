@@ -352,9 +352,7 @@ async def main():
 
     await bot.start()
     await player.start()
-    if calls:
-        await calls.start()
-    log.info("MATIN MUSIC VIP started")
+    log.info("MATIN MUSIC clients connected; preparing playback handlers")
 
     async def start_queue_item(chat_id: int, row) -> bool:
         if not calls or not MediaStream or not row:
@@ -395,6 +393,10 @@ async def main():
         @calls.on_update(call_filters.stream_end())
         async def stream_end_handler(_, update: StreamEnded):
             await advance_queue(update.chat_id, completed=True)
+
+    if calls:
+        await calls.start()
+    log.info("MATIN MUSIC VIP started")
 
     @bot.on_message(filters.private & filters.command(["start", "menu"]))
     async def start_handler(_, message):
@@ -502,7 +504,7 @@ async def main():
         audit(message.from_user.id, "vip_grant", target, f"months={months};expires={expiry}")
         await safe_answer(message, f"✅ عضویت {PLANS[months]} برای <code>{target}</code> تا <b>{fmt_date(expiry)}</b> فعال شد.", parse_mode=ParseMode.HTML)
 
-    @bot.on_message(filters.command(["grantdays", "فعال‌سازی"]) | filters.regex(r"^شارژ\s+"))
+    @bot.on_message(filters.command(["grantdays", "فعال‌سازی"]) | filters.regex(r"^/?شارژ\s+"))
     async def grant_days_handler(_, message):
         if not await owner_only(message):
             return
@@ -510,7 +512,7 @@ async def main():
         target = parse_int(args[1]) if len(args) == 3 else None
         days = parse_int(args[2]) if len(args) == 3 else None
         if not target or not days or days < 1 or days > 3650:
-            await safe_answer(message, "فرمت صحیح: <code>/شارژ USER_ID DAYS</code>\\nمثال: <code>/شارژ 123456789 30</code>\\nحداکثر مدت مجاز ۳۶۵۰ روز است.", parse_mode=ParseMode.HTML)
+            await safe_answer(message, "فرمت صحیح: <code>/شارژ USER_ID DAYS</code>\nمثال: <code>/شارژ 123456789 30</code>\nحداکثر مدت مجاز ۳۶۵۰ روز است.", parse_mode=ParseMode.HTML)
             return
         now = int(time.time())
         current = vip_expiry(target)
@@ -526,7 +528,7 @@ async def main():
                 (target, now, expiry, 0, days, message.from_user.id),
             )
         audit(message.from_user.id, "vip_grant_days", target, f"days={days};expires={expiry}")
-        await safe_answer(message, f"✅ اشتراک کاربر <code>{target}</code> به مدت <b>{days}</b> روز فعال شد.\\n📅 پایان اشتراک: <b>{fmt_date(expiry)}</b>", parse_mode=ParseMode.HTML)
+        await safe_answer(message, f"✅ اشتراک کاربر <code>{target}</code> به مدت <b>{days}</b> روز فعال شد.\n📅 پایان اشتراک: <b>{fmt_date(expiry)}</b>", parse_mode=ParseMode.HTML)
 
     @bot.on_message(filters.command(["revoke", "لغواشتراک", "لغو"]))
     async def revoke_handler(_, message):
