@@ -92,6 +92,10 @@ def init_db() -> None:
           key TEXT PRIMARY KEY, value TEXT NOT NULL
         );
         """)
+        # Safe additive migration for databases created by older bot versions.
+        columns = {row[1] for row in con.execute("PRAGMA table_info(subscriptions)")}
+        if "duration_days" not in columns:
+            con.execute("ALTER TABLE subscriptions ADD COLUMN duration_days INTEGER NOT NULL DEFAULT 0")
 
 def audit(actor: int, action: str, target: Optional[int] = None, details: str = "") -> None:
     with db() as con:
@@ -285,7 +289,8 @@ async def safe_answer(message, text: str, **kwargs):
 
 def parse_int(value: str) -> Optional[int]:
     try:
-        return int(value)
+        digits = str(value).translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+        return int(digits)
     except (TypeError, ValueError):
         return None
 
@@ -453,7 +458,33 @@ async def main():
         audit(message.from_user.id, "vip_grant", target, f"months={months};expires={expiry}")
         await safe_answer(message, f"✅ عضویت {PLANS[months]} برای <code>{target}</code> تا <b>{fmt_date(expiry)}</b> فعال شد.", parse_mode=ParseMode.HTML)
 
-    @bot.on_message(filters.command(["revoke"]))
+    @bot.on_message(filters.command(["grantdays", "شارژ", "فعال‌سازی"]))
+    async def grant_days_handler(_, message):
+        if not await owner_only(message):
+            return
+        args = message.text.split()
+        target = parse_int(args[1]) if len(args) == 3 else None
+        days = parse_int(args[2]) if len(args) == 3 else None
+        if not target or not days or days < 1 or days > 3650:
+            await safe_answer(message, "فرمت صحیح: <code>/شارژ USER_ID DAYS</code>\\nمثال: <code>/شارژ 123456789 30</code>\\nحداکثر مدت مجاز ۳۶۵۰ روز است.", parse_mode=ParseMode.HTML)
+            return
+        now = int(time.time())
+        current = vip_expiry(target)
+        start = current if current and current > now else now
+        expiry = start + days * 24 * 60 * 60
+        with db() as con:
+            con.execute(
+                """INSERT INTO subscriptions(user_id,starts_at,expires_at,plan_months,duration_days,status,granted_by)
+                VALUES(?,?,?,?,?,'active',?)
+                ON CONFLICT(user_id) DO UPDATE SET starts_at=excluded.starts_at,
+                expires_at=excluded.expires_at,plan_months=0,duration_days=excluded.duration_days,
+                status='active',granted_by=excluded.granted_by""",
+                (target, now, expiry, 0, days, message.from_user.id),
+            )
+        audit(message.from_user.id, "vip_grant_days", target, f"days={days};expires={expiry}")
+        await safe_answer(message, f"✅ اشتراک کاربر <code>{target}</code> به مدت <b>{days}</b> روز فعال شد.\\n📅 پایان اشتراک: <b>{fmt_date(expiry)}</b>", parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.command(["revoke", "لغواشتراک", "لغو"]))
     async def revoke_handler(_, message):
         if not await owner_only(message):
             return
@@ -467,7 +498,7 @@ async def main():
         audit(message.from_user.id, "vip_revoke", target)
         await safe_answer(message, "✅ عضویت لغو شد." if cur.rowcount else "برای این کاربر اشتراک فعالی ثبت نشده است.")
 
-    @bot.on_message(filters.command(["adminadd", "adminremove"]))
+    @bot.on_message(filters.command(["adminadd", "adminremove", "افزودن‌مدیر", "حذف‌مدیر"]))
     async def admin_handler(_, message):
         if not await owner_only(message):
             return
@@ -476,7 +507,7 @@ async def main():
         if not target or target == OWNER_ID:
             await safe_answer(message, "فرمت: <code>/adminadd USER_ID</code> یا <code>/adminremove USER_ID</code>", parse_mode=ParseMode.HTML)
             return
-        add = message.command[0].lower() == "adminadd"
+        add = message.command[0].lower() in ("adminadd", "افزودن‌مدیر")
         with db() as con:
             if add:
                 con.execute("INSERT OR REPLACE INTO admins(user_id,added_by,added_at) VALUES(?,?,?)",
@@ -486,7 +517,7 @@ async def main():
         audit(message.from_user.id, "admin_add" if add else "admin_remove", target)
         await safe_answer(message, "✅ دسترسی مدیر ثبت شد." if add else "✅ دسترسی مدیر حذف شد.")
 
-    @bot.on_message(filters.command(["stats"]))
+    @bot.on_message(filters.command(["stats", "آمار"]))
     async def stats_handler(_, message):
         if not await owner_only(message):
             return
@@ -527,7 +558,7 @@ async def main():
             lines.append(f"… و {len(rows)-20} درخواست دیگر")
         await safe_answer(message, "\n".join(lines), parse_mode=ParseMode.HTML)
 
-    @bot.on_message(filters.command(["remove"]))
+    @bot.on_message(filters.command(["remove", "حذف‌ازصف"]))
     async def remove_handler(_, message):
         if not await admin_or_group_admin(bot, message):
             return
@@ -539,7 +570,7 @@ async def main():
         await safe_answer(message, "✅ درخواست از صف حذف شد." if queue_remove(message.chat.id, pos)
                           else "این شماره در صف وجود ندارد.")
 
-    @bot.on_message(filters.command(["clear", "stop"]))
+    @bot.on_message(filters.command(["clear", "stop", "پاکسازی", "توقف"]))
     async def clear_handler(_, message):
         if not await admin_or_group_admin(bot, message):
             return
@@ -623,11 +654,11 @@ async def main():
                     log.warning("Playback start failed in %s: %s", message.chat.id, exc)
                     await safe_answer(message, "⚠️ درخواست ثبت شد، اما پخش شروع نشد. بررسی کنید ویس‌چت فعال باشد و حساب پخش‌کننده مجوز حضور داشته باشد.")
 
-    @bot.on_message(filters.command(["pause"]) | filters.regex(r"^مکث$"))
+    @bot.on_message(filters.command(["pause", "مکث"]) | filters.regex(r"^مکث$"))
     async def pause_handler(_, message):
         await safe_answer(message, "⏸ فرمان مکث در صف ثبت شده است؛ کنترل زنده پخش در این نسخه هنوز به رویدادهای پلیر متصل نشده.")
 
-    @bot.on_message(filters.command(["resume"]) | filters.regex(r"^ادامه$"))
+    @bot.on_message(filters.command(["resume", "ادامه"]) | filters.regex(r"^ادامه$"))
     async def resume_handler(_, message):
         await safe_answer(message, "▶️ فرمان ادامه دریافت شد؛ کنترل زنده پخش در این نسخه هنوز به رویدادهای پلیر متصل نشده.")
 
