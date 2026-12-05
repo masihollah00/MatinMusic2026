@@ -41,7 +41,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 log = logging.getLogger("matinmusic")
-OWNER_ID = int(os.getenv("OWNER_ID", "0") or 0)
+OWNER_ID = 8551698739  # Matin: fixed owner Telegram ID
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 API_ID = int(os.getenv("API_ID", "0") or 0)
 API_HASH = os.getenv("API_HASH", "").strip()
