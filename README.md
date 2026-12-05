@@ -33,7 +33,6 @@ A Persian-first Telegram music bot with Persian menus, persistent group queues, 
 
 - Automatic creation/start of a Telegram voice chat
 - Live playback behavior still needs testing in real Telegram groups; network, permissions, and PyTgCalls runtime can prevent a track from starting
-- Automatic creation/start of a Telegram voice chat
 - Online title search and a lawful licensed music source
 - Online payment gateway and server-side payment verification
 - Playlists, favourites, referral system, scheduled sessions, and advanced analytics
