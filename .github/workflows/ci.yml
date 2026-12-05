@@ -16,8 +16,26 @@ jobs:
           python-version: "3.11"
       - name: Compile Python source
         run: python -m py_compile main.py
-      - name: Install test dependencies
-        run: python -m pip install "pyrogram>=2.0.106,<3.0" "python-dotenv>=1.0,<2.0"
+      - name: Install all runtime dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Verify PyTgCalls runtime imports
+        run: python -c "from pytgcalls import PyTgCalls; from pytgcalls.types import MediaStream, StreamEnded; print('PyTgCalls imports OK')"
+      - name: Validate Mini App JavaScript and feature count
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("webapp/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script(?:\\s[^>]*)?>([\\s\\S]*?)</script>", html, re.I)
+          scripts = [script for script in scripts if script.strip()]
+          assert scripts, "No inline JavaScript found"
+          Path("/tmp/matin-webapp.js").write_text("\\n".join(scripts), encoding="utf-8")
+          groups = re.findall(r'"category":"[^"]+","names":\\[(.*?)\\]\\}', html)
+          count = sum(len(re.findall(r'"[^"]+"', group)) for group in groups)
+          assert count == 200, f"Expected 200 features, found {count}"
+          print(f"Mini App: {count} feature entries")
+          PY
+          node --check /tmp/matin-webapp.js
       - name: Run core tests
         run: python -m unittest discover -s tests -v
       - name: Check required project files
