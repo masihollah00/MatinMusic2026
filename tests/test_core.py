@@ -37,6 +37,15 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(main.queue_clear(chat_id), 0)
         self.assertEqual(main.queue_rows(chat_id), [])
 
+    def test_favorites_are_private_and_deduplicated(self):
+        self.assertTrue(main.favorite_add(7, "file-a", "Song A", 90))
+        self.assertFalse(main.favorite_add(7, "file-a", "Song A", 90))
+        self.assertTrue(main.favorite_add(8, "file-a", "Song A", 90))
+        self.assertEqual(len(main.favorite_rows(7)), 1)
+        self.assertEqual(len(main.favorite_rows(8)), 1)
+        self.assertEqual(main.favorite_get(7, 1)["title"], "Song A")
+        self.assertIsNone(main.favorite_get(7, 2))
+
     def test_subscription_expiry_only_counts_active_future_rows(self):
         now = 2_000_000_000
         with main.db() as con:
