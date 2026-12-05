@@ -26,7 +26,7 @@ A Persian-first Telegram music bot with Persian menus, persistent group queues, 
 - PyTgCalls playback attempt in an already active voice chat
 - Stream-end callback that removes the completed queue item and attempts the next item
 - Group-admin pause/resume controls
-- Owner purchase-request notification and arbitrary-day VIP extension
+- Owner purchase-request notification, arbitrary-day VIP extension, and persistent VIP price-text configuration
 - Automated unit tests for Persian digit parsing, subscription expiry, and queue/database operations
 
 ## Not yet production-ready
