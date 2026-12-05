@@ -718,7 +718,7 @@ async def main():
         audit(message.from_user.id, "set_plan_prices", None, value[:300])
         await safe_answer(message, "✅ متن قیمت پلن‌ها ذخیره شد و در بخش VIP نمایش داده می‌شود.")
 
-    @bot.on_message(filters.command(["announce"]))
+    @bot.on_message(filters.command(["announce", "اطلاعیه"]) | filters.regex(r"^اطلاعیه\s+"))
     async def announce_handler(_, message):
         if not await owner_only(message):
             return
