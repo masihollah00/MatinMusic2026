@@ -339,20 +339,62 @@ async def main():
                     session_string=PLAYER_SESSION, workdir=str(DATA))
 
     calls = None
+    MediaStream = None
+    call_filters = None
+    StreamEnded = None
     playback_locks: dict[int, asyncio.Lock] = {}
     try:
-        from pytgcalls import PyTgCalls
-        from pytgcalls.types import MediaStream
+        from pytgcalls import PyTgCalls, filters as call_filters
+        from pytgcalls.types import MediaStream, StreamEnded
         calls = PyTgCalls(player)
     except Exception as exc:
-        log.warning("PyTgCalls unavailable; queue/admin commands remain available: %s", exc)
-        MediaStream = None
+        log.exception("PyTgCalls import failed; playback is disabled: %s", exc)
 
     await bot.start()
     await player.start()
     if calls:
         await calls.start()
     log.info("MATIN MUSIC VIP started")
+
+    async def start_queue_item(chat_id: int, row) -> bool:
+        if not calls or not MediaStream or not row:
+            return False
+        local_path = MEDIA / f"{chat_id}_{row['id']}.audio"
+        try:
+            downloaded = await bot.download_media(row["file_id"], file_name=str(local_path))
+            if not downloaded:
+                return False
+            await calls.play(chat_id, MediaStream(str(downloaded)))
+            return True
+        except Exception:
+            log.exception("Playback start failed for chat=%s queue_id=%s", chat_id, row["id"])
+            try:
+                local_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+            return False
+
+    async def advance_queue(chat_id: int, completed: bool = False) -> None:
+        lock = playback_locks.setdefault(chat_id, asyncio.Lock())
+        async with lock:
+            if completed:
+                queue_pop(chat_id)
+            rows = queue_rows(chat_id)
+            if not rows:
+                if calls:
+                    try:
+                        await calls.leave_call(chat_id)
+                    except Exception:
+                        log.debug("No active call to leave for %s", chat_id, exc_info=True)
+                return
+            started = await start_queue_item(chat_id, rows[0])
+            if not started:
+                log.error("Could not start queued item %s in %s", rows[0]["id"], chat_id)
+
+    if calls and call_filters and StreamEnded:
+        @calls.on_update(call_filters.stream_end())
+        async def stream_end_handler(_, update: StreamEnded):
+            await advance_queue(update.chat_id, completed=True)
 
     @bot.on_message(filters.private & filters.command(["start", "menu"]))
     async def start_handler(_, message):
@@ -460,7 +502,7 @@ async def main():
         audit(message.from_user.id, "vip_grant", target, f"months={months};expires={expiry}")
         await safe_answer(message, f"✅ عضویت {PLANS[months]} برای <code>{target}</code> تا <b>{fmt_date(expiry)}</b> فعال شد.", parse_mode=ParseMode.HTML)
 
-    @bot.on_message(filters.command(["grantdays", "شارژ", "فعال‌سازی"]) | filters.regex(r"^شارژ\\s+"))
+    @bot.on_message(filters.command(["grantdays", "فعال‌سازی"]) | filters.regex(r"^شارژ\s+"))
     async def grant_days_handler(_, message):
         if not await owner_only(message):
             return
@@ -547,7 +589,7 @@ async def main():
         await message.reply_text("📢 <b>اطلاعیه مدیریت</b>\n\n" + body[1], parse_mode=ParseMode.HTML)
         audit(message.from_user.id, "announce", message.chat.id, body[1][:300])
 
-    @bot.on_message((filters.command(["queue"]) | filters.regex(r"^صف$")))
+    @bot.on_message((filters.command(["queue"]) | filters.regex(r"^صف$")) & filters.group)
     async def queue_handler(_, message):
         rows = queue_rows(message.chat.id)
         if not rows:
@@ -560,7 +602,7 @@ async def main():
             lines.append(f"… و {len(rows)-20} درخواست دیگر")
         await safe_answer(message, "\n".join(lines), parse_mode=ParseMode.HTML)
 
-    @bot.on_message(filters.command(["remove", "حذف‌ازصف"]))
+    @bot.on_message(filters.command(["remove", "حذف‌ازصف"]) & filters.group)
     async def remove_handler(_, message):
         if not await admin_or_group_admin(bot, message):
             return
@@ -572,7 +614,7 @@ async def main():
         await safe_answer(message, "✅ درخواست از صف حذف شد." if queue_remove(message.chat.id, pos)
                           else "این شماره در صف وجود ندارد.")
 
-    @bot.on_message(filters.command(["clear", "stop", "پاکسازی", "توقف"]))
+    @bot.on_message(filters.command(["clear", "stop", "پاکسازی", "توقف"]) & filters.group)
     async def clear_handler(_, message):
         if not await admin_or_group_admin(bot, message):
             return
@@ -584,38 +626,29 @@ async def main():
                 pass
         await safe_answer(message, f"⏹ صف پاک شد. {removed} درخواست حذف شد.")
 
-    @bot.on_message((filters.command(["skip"]) | filters.regex(r"^بعدی$")))
+    @bot.on_message((filters.command(["skip"]) | filters.regex(r"^بعدی$")) & filters.group)
     async def skip_handler(_, message):
         if not await admin_or_group_admin(bot, message):
             return
-        row = queue_pop(message.chat.id)
-        if not row:
-            await safe_answer(message, "صف خالی است.")
-            return
-        next_row = queue_rows(message.chat.id)
-        if not next_row:
-            if calls:
-                try:
-                    await calls.leave_call(message.chat.id)
-                except Exception:
-                    pass
-            await safe_answer(message, f"⏭ درخواست «{row['title']}» از صف برداشته شد؛ صف بعدی خالی است.")
-            return
-        started = False
-        if calls and MediaStream:
-            try:
-                local = await bot.download_media(
-                    next_row[0]["file_id"],
-                    file_name=str(MEDIA / f"{message.chat.id}_{next_row[0]['id']}")
-                )
-                if local:
-                    await calls.play(message.chat.id, MediaStream(local))
-                    started = True
-            except Exception as exc:
-                log.warning("Could not start next queued item in %s: %s", message.chat.id, exc)
-        state = "پخش مورد بعدی آغاز شد." if started else "مورد بعدی در صف قرار دارد؛ شروع پخش آن تأیید نشد."
+        lock = playback_locks.setdefault(message.chat.id, asyncio.Lock())
+        async with lock:
+            row = queue_pop(message.chat.id)
+            if not row:
+                await safe_answer(message, "صف خالی است.")
+                return
+            rows = queue_rows(message.chat.id)
+            if not rows:
+                if calls:
+                    try:
+                        await calls.leave_call(message.chat.id)
+                    except Exception:
+                        pass
+                await safe_answer(message, f"⏭ «{row['title']}» رد شد؛ صف بعدی خالی است.")
+                return
+            started = await start_queue_item(message.chat.id, rows[0])
+        state = "پخش مورد بعدی آغاز شد." if started else "مورد بعدی در صف ماند، اما شروع پخش ناموفق بود."
         await safe_answer(message,
-            f"⏭ درخواست قبلی رد شد.\\n🎵 <b>{next_row[0]['title']}</b>\\n{state}",
+            f"⏭ درخواست قبلی رد شد.\n🎵 <b>{rows[0]['title']}</b>\n{state}",
             parse_mode=ParseMode.HTML)
 
     @bot.on_message((filters.command(["play"]) | filters.regex(r"^پخش$")) & filters.group)
@@ -645,26 +678,44 @@ async def main():
             parse_mode=ParseMode.HTML)
         # Actual streaming is started only when PyTgCalls is available and the
         # MTProto account is already in a compatible active group voice chat.
-        if calls and MediaStream and position == 1:
+        if position == 1:
             lock = playback_locks.setdefault(message.chat.id, asyncio.Lock())
             async with lock:
-                try:
-                    local = await bot.download_media(media_message, file_name=str(MEDIA / f"{message.chat.id}_{item_id}"))
-                    if local:
-                        await calls.play(message.chat.id, MediaStream(local))
-                except Exception as exc:
-                    log.warning("Playback start failed in %s: %s", message.chat.id, exc)
-                    await safe_answer(message, "⚠️ درخواست ثبت شد، اما پخش شروع نشد. بررسی کنید ویس‌چت فعال باشد و حساب پخش‌کننده مجوز حضور داشته باشد.")
+                rows = queue_rows(message.chat.id)
+                if rows and rows[0]["id"] == item_id:
+                    started = await start_queue_item(message.chat.id, rows[0])
+                    if not started:
+                        await safe_answer(message, "⚠️ درخواست ثبت شد، اما پخش شروع نشد. ویس‌چت باید فعال باشد و حساب پخش‌کننده اجازه حضور داشته باشد.")
 
-    @bot.on_message(filters.command(["pause", "مکث"]) | filters.regex(r"^مکث$"))
+    @bot.on_message((filters.command(["pause", "مکث"]) | filters.regex(r"^مکث$")) & filters.group)
     async def pause_handler(_, message):
-        await safe_answer(message, "⏸ فرمان مکث در صف ثبت شده است؛ کنترل زنده پخش در این نسخه هنوز به رویدادهای پلیر متصل نشده.")
+        if not await admin_or_group_admin(bot, message):
+            return
+        if not calls:
+            await safe_answer(message, "⚠️ موتور پخش در دسترس نیست.")
+            return
+        try:
+            await calls.pause(message.chat.id)
+            await safe_answer(message, "⏸ پخش مکث شد.")
+        except Exception as exc:
+            log.warning("Pause failed in %s: %s", message.chat.id, exc)
+            await safe_answer(message, "⚠️ مکث انجام نشد؛ ممکن است آهنگی در حال پخش نباشد.")
 
-    @bot.on_message(filters.command(["resume", "ادامه"]) | filters.regex(r"^ادامه$"))
+    @bot.on_message((filters.command(["resume", "ادامه"]) | filters.regex(r"^ادامه$")) & filters.group)
     async def resume_handler(_, message):
-        await safe_answer(message, "▶️ فرمان ادامه دریافت شد؛ کنترل زنده پخش در این نسخه هنوز به رویدادهای پلیر متصل نشده.")
+        if not await admin_or_group_admin(bot, message):
+            return
+        if not calls:
+            await safe_answer(message, "⚠️ موتور پخش در دسترس نیست.")
+            return
+        try:
+            await calls.resume(message.chat.id)
+            await safe_answer(message, "▶️ پخش ادامه یافت.")
+        except Exception as exc:
+            log.warning("Resume failed in %s: %s", message.chat.id, exc)
+            await safe_answer(message, "⚠️ ادامه پخش انجام نشد؛ ممکن است آهنگی مکث نشده باشد.")
 
-    @bot.on_message(filters.text & filters.group & ~filters.command(["start", "help", "vip", "status", "buy", "grant", "revoke", "adminadd", "adminremove", "stats", "announce", "queue", "صف", "remove", "clear", "stop", "skip", "بعدی", "play", "پخش", "pause", "مکث", "resume", "ادامه"]))
+    @bot.on_message(filters.text & filters.group & ~filters.command(["start", "help", "vip", "status", "buy", "grant", "grantdays", "فعال‌سازی", "revoke", "adminadd", "adminremove", "stats", "announce", "queue", "صف", "remove", "clear", "stop", "skip", "بعدی", "play", "پخش", "pause", "مکث", "resume", "ادامه"]))
     async def natural_play_hint(_, message):
         # Friendly discovery: support "پخش ..." requests without pretending
         # that title-based search is available yet.
