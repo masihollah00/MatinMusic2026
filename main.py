@@ -395,21 +395,25 @@ def owner_help() -> str:
     return (
         "👑 <b>MATIN COMMAND | کنسول فرماندهی مالک</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "💎 <b>مدیریت اشتراک‌ها</b>\n"
-        "<code>/grant USER_ID MONTHS</code> — فعال‌سازی پلن ماهانه\n"
-        "<code>/شارژ USER_ID DAYS</code> — شارژ با تعداد روز دلخواه\n"
-        "<code>/grantdays USER_ID DAYS</code> — فرمان جایگزین شارژ\n"
-        "<code>/revoke USER_ID</code> — لغو اشتراک\n\n"
-        "🛡 <b>مدیریت دسترسی‌ها</b>\n"
-        "<code>/adminadd USER_ID</code> — افزودن مدیر ربات\n"
-        "<code>/adminremove USER_ID</code> — حذف مدیر ربات\n\n"
-        "📊 <b>کنترل و ارتباط</b>\n"
-        "<code>/stats</code> — گزارش آمار سامانه\n"
-        "<code>/setprices متن</code> — تنظیم متن قیمت‌ها\n"
-        "<code>/announce متن</code> — اطلاعیه در گروه جاری\n"
+        "🎛 <b>مرکز کنترل و مدیریت سامانه</b>\n"
+        "💎 مدیریت اشتراک و تمدید دسترسی کاربران\n"
+        "🛡 کنترل مدیران و سطح دسترسی‌ها\n"
+        "📊 مشاهده آمار کاربران، گروه‌ها و اشتراک‌ها\n"
+        "🏷 تنظیم متن قیمت پلن‌های عضویت\n"
+        "📢 ارسال اطلاعیه در گروه مقصد\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "🔐 دسترسی این کنسول فقط برای مالک اصلی است. عملیات مدیریتی مهم در گزارش سامانه ثبت می‌شوند."
+        "🔐 این کنسول فقط برای مالک اصلی فعال است. برای ورود به هر بخش، دکمه مربوط را انتخاب کنید."
     )
+
+def owner_keyboard():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("💎 مدیریت اشتراک‌ها", callback_data="owner_vip"),
+         InlineKeyboardButton("🛡 مدیریت مدیران", callback_data="owner_admin")],
+        [InlineKeyboardButton("📊 آمار سامانه", callback_data="owner_stats"),
+         InlineKeyboardButton("🏷 تنظیم قیمت‌ها", callback_data="owner_prices")],
+        [InlineKeyboardButton("📢 راهنمای اطلاعیه", callback_data="owner_announce")],
+        [InlineKeyboardButton("🏠 بازگشت به داشبورد", callback_data="home")],
+    ])
 
 async def safe_answer(message, text: str, **kwargs):
     try:
@@ -582,9 +586,65 @@ async def main():
             await query.message.edit_text("📈 <b>داشبورد وضعیت حساب</b>\n\n" + body,
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]),
                 parse_mode=ParseMode.HTML)
-        elif data == "owner" and uid == OWNER_ID:
+        elif data.startswith("owner") and uid != OWNER_ID:
+            await query.answer("🔒 این بخش فقط برای مالک اصلی فعال است.", show_alert=True)
+            return
+        elif data == "owner":
             await query.message.edit_text(owner_help(), parse_mode=ParseMode.HTML,
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]))
+                                          reply_markup=owner_keyboard())
+        elif data == "owner_vip":
+            body = (
+                "💎 <b>مرکز مدیریت اشتراک‌ها</b>\n━━━━━━━━━━━━━━━━━━━━\n"
+                "<code>/grant USER_ID MONTHS</code> — فعال‌سازی پلن ۲، ۳، ۶ یا ۱۲ ماهه\n"
+                "<code>/شارژ USER_ID DAYS</code> — شارژ با ۱ تا ۳۶۵۰ روز\n"
+                "<code>/revoke USER_ID</code> — لغو اشتراک کاربر\n\n"
+                "نمونه: <code>/شارژ 123456789 30</code>"
+            )
+            await query.message.edit_text(body, parse_mode=ParseMode.HTML,
+                                          reply_markup=owner_keyboard())
+        elif data == "owner_admin":
+            body = (
+                "🛡 <b>مرکز کنترل مدیران</b>\n━━━━━━━━━━━━━━━━━━━━\n"
+                "<code>/adminadd USER_ID</code> — افزودن مدیر ربات\n"
+                "<code>/adminremove USER_ID</code> — حذف مدیر ربات\n\n"
+                "⚠️ فقط شناسه کاربر مورد اعتماد را اضافه کنید."
+            )
+            await query.message.edit_text(body, parse_mode=ParseMode.HTML,
+                                          reply_markup=owner_keyboard())
+        elif data == "owner_stats":
+            with db() as con:
+                users = con.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+                groups = con.execute("SELECT COUNT(*) n FROM groups").fetchone()["n"]
+                active = con.execute("SELECT COUNT(*) n FROM subscriptions WHERE status='active' AND expires_at>?",
+                                     (int(time.time()),)).fetchone()["n"]
+                queued = con.execute("SELECT COUNT(*) n FROM queue").fetchone()["n"]
+            body = (
+                "📊 <b>گزارش زنده سامانه</b>\n━━━━━━━━━━━━━━━━━━━━\n"
+                f"👤 کاربران ثبت‌شده: <b>{users}</b>\n"
+                f"👥 گروه‌های ثبت‌شده: <b>{groups}</b>\n"
+                f"💎 اشتراک‌های فعال: <b>{active}</b>\n"
+                f"🎧 درخواست‌های در صف: <b>{queued}</b>"
+            )
+            await query.message.edit_text(body, parse_mode=ParseMode.HTML,
+                                          reply_markup=owner_keyboard())
+        elif data == "owner_prices":
+            body = (
+                "🏷 <b>مدیریت نمایش قیمت‌ها</b>\n━━━━━━━━━━━━━━━━━━━━\n"
+                "برای تغییر متن قیمت‌ها، این فرمان را ارسال کنید:\n"
+                "<code>/setprices متن قیمت‌ها و توضیحات پلن‌ها</code>\n\n"
+                "متن فعلی:\n" + html.escape(get_setting("plan_prices_text", PRICE_TEXT))
+            )
+            await query.message.edit_text(body, parse_mode=ParseMode.HTML,
+                                          reply_markup=owner_keyboard())
+        elif data == "owner_announce":
+            body = (
+                "📢 <b>مرکز اطلاع‌رسانی</b>\n━━━━━━━━━━━━━━━━━━━━\n"
+                "در گروه مقصد این فرمان را ارسال کنید:\n"
+                "<code>/announce متن اطلاعیه</code>\n\n"
+                "این فرمان در همان گروهی که اجرا شود اطلاعیه می‌فرستد."
+            )
+            await query.message.edit_text(body, parse_mode=ParseMode.HTML,
+                                          reply_markup=owner_keyboard())
         else:
             await query.answer("این بخش در دسترس نیست.", show_alert=True)
             return
