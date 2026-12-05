@@ -320,55 +320,55 @@ def home_keyboard(is_owner: bool = False, mini_app: bool = True):
     return InlineKeyboardMarkup(rows)
 
 WELCOME = (
-    "🎼 <b>MATIN MUSIC</b>  <i>GOLDEN VIP EXPERIENCE</i>\\n"
-    "━━━━━━━━━━━━━━━━━━━━\\n"
-    "✨ <b>به فضای اختصاصی موسیقی گروهی خوش آمدید</b>\\n"
-    "اینجا موسیقی فقط پخش نمی‌شود؛ انتخاب، صف‌بندی و مدیریت آن با تجربه‌ای منظم و حرفه‌ای همراه است.\\n\\n"
-    "🎧 درخواست و مدیریت فایل‌های صوتی\\n"
-    "🎚 صف مستقل برای هر گروه و ابزارهای کنترل مدیران\\n"
-    "⭐ علاقه‌مندی‌ها و پلی‌لیست‌های شخصی\\n"
-    "💎 مشاهده وضعیت عضویت و پلن‌های VIP\\n"
-    "🚀 دسترسی سریع به مینی‌اپ و راهنمای فرمان‌ها\\n"
-    "━━━━━━━━━━━━━━━━━━━━\\n"
+    "🎼 <b>MATIN MUSIC</b>  <i>GOLDEN VIP EXPERIENCE</i>\n"
+    "━━━━━━━━━━━━━━━━━━━━\n"
+    "✨ <b>به فضای اختصاصی موسیقی گروهی خوش آمدید</b>\n"
+    "اینجا موسیقی فقط پخش نمی‌شود؛ انتخاب، صف‌بندی و مدیریت آن با تجربه‌ای منظم و حرفه‌ای همراه است.\n\n"
+    "🎧 درخواست و مدیریت فایل‌های صوتی\n"
+    "🎚 صف مستقل برای هر گروه و ابزارهای کنترل مدیران\n"
+    "⭐ علاقه‌مندی‌ها و پلی‌لیست‌های شخصی\n"
+    "💎 مشاهده وضعیت عضویت و پلن‌های VIP\n"
+    "🚀 دسترسی سریع به مینی‌اپ و راهنمای فرمان‌ها\n"
+    "━━━━━━━━━━━━━━━━━━━━\n"
     "🎵 <b>یک بخش را انتخاب کنید و تجربه‌تان را آغاز کنید.</b>"
 )
 
 HELP_TEXT = (
-    "🎛 <b>مرکز راهنمای MATIN MUSIC</b>\\n"
-    "━━━━━━━━━━━━━━━━━━━━\\n"
-    "🎧 <b>۱ | پخش و مدیریت صف</b>\\n"
-    "• روی پیام فایل صوتی ریپلای کنید و <code>پخش</code> را بفرستید.\\n"
-    "• <code>/queue</code> یا <code>صف</code> — مشاهده صف گروه\\n"
-    "• <code>/skip</code> یا <code>بعدی</code> — عبور از مورد جاری (مدیر گروه)\\n"
-    "• <code>/remove 2</code> یا <code>حذف‌ازصف 2</code> — حذف مورد دوم (مدیر گروه)\\n"
-    "• <code>/clear</code> یا <code>پاکسازی</code> — پاک‌سازی صف (مدیر گروه)\\n"
-    "• <code>/pause</code> و <code>/resume</code> — مکث و ادامه (نیازمند ویس‌چت فعال)\\n\\n"
-    "⭐ <b>۲ | آرشیو شخصی موسیقی</b>\\n"
-    "• ریپلای روی فایل صوتی + <code>ذخیره</code> — افزودن به علاقه‌مندی‌ها\\n"
-    "• <code>/علاقه‌مندی</code> — نمایش آرشیو شخصی\\n"
-    "• <code>پخش‌علاقه 1</code> — افزودن اولین مورد به صف گروه\\n"
-    "• <code>/playlist create نام</code> — ساخت پلی‌لیست\\n"
-    "• ریپلای فایل + <code>/playlist add نام</code> — افزودن آهنگ\\n"
-    "• <code>/playlist list</code> — نمایش پلی‌لیست‌ها\\n"
-    "• <code>/playlist play نام</code> — افزودن پلی‌لیست به صف\\n\\n"
-    "💎 <b>۳ | حساب و عضویت</b>\\n"
-    "• <code>/vip</code> — پلن‌ها و شرایط عضویت\\n"
-    "• <code>/status</code> — وضعیت اشتراک\\n"
-    "• <code>/buy 2</code> — ثبت درخواست راهنمای پلن دوماهه\\n"
-    "━━━━━━━━━━━━━━━━━━━━\\n"
+    "🎛 <b>مرکز راهنمای MATIN MUSIC</b>\n"
+    "━━━━━━━━━━━━━━━━━━━━\n"
+    "🎧 <b>۱ | پخش و مدیریت صف</b>\n"
+    "• روی پیام فایل صوتی ریپلای کنید و <code>پخش</code> را بفرستید.\n"
+    "• <code>/queue</code> یا <code>صف</code> — مشاهده صف گروه\n"
+    "• <code>/skip</code> یا <code>بعدی</code> — عبور از مورد جاری (مدیر گروه)\n"
+    "• <code>/remove 2</code> یا <code>حذف‌ازصف 2</code> — حذف مورد دوم (مدیر گروه)\n"
+    "• <code>/clear</code> یا <code>پاکسازی</code> — پاک‌سازی صف (مدیر گروه)\n"
+    "• <code>/pause</code> و <code>/resume</code> — مکث و ادامه (نیازمند ویس‌چت فعال)\n\n"
+    "⭐ <b>۲ | آرشیو شخصی موسیقی</b>\n"
+    "• ریپلای روی فایل صوتی + <code>ذخیره</code> — افزودن به علاقه‌مندی‌ها\n"
+    "• <code>/علاقه‌مندی</code> — نمایش آرشیو شخصی\n"
+    "• <code>پخش‌علاقه 1</code> — افزودن اولین مورد به صف گروه\n"
+    "• <code>/playlist create نام</code> — ساخت پلی‌لیست\n"
+    "• ریپلای فایل + <code>/playlist add نام</code> — افزودن آهنگ\n"
+    "• <code>/playlist list</code> — نمایش پلی‌لیست‌ها\n"
+    "• <code>/playlist play نام</code> — افزودن پلی‌لیست به صف\n\n"
+    "💎 <b>۳ | حساب و عضویت</b>\n"
+    "• <code>/vip</code> — پلن‌ها و شرایط عضویت\n"
+    "• <code>/status</code> — وضعیت اشتراک\n"
+    "• <code>/buy 2</code> — ثبت درخواست راهنمای پلن دوماهه\n"
+    "━━━━━━━━━━━━━━━━━━━━\n"
     "🔊 <b>پیش‌نیاز پخش زنده:</b> گروه باید ویس‌چت فعال داشته باشد و حساب پخش‌کننده با مجوز لازم داخل آن حضور داشته باشد. جست‌وجوی آنلاین آهنگ و پرداخت خودکار هنوز فعال نیست."
 )
 
 FEATURE_TEXT = (
-    "🌟 <b>MATIN GOLDEN VIP | باشگاه تجربه ویژه</b>\\n"
-    "━━━━━━━━━━━━━━━━━━━━\\n"
-    "🎧 مدیریت درخواست‌ها و صف موسیقی گروه\\n"
-    "⭐ ذخیره آهنگ‌ها در علاقه‌مندی‌های شخصی\\n"
-    "🎼 ساخت و مدیریت پلی‌لیست‌های اختصاصی\\n"
-    "👑 مدیریت اشتراک و دسترسی‌های مالک\\n"
-    "📱 دسترسی به مینی‌اپ و کاتالوگ ۲۰۰ ایده قابلیت\\n"
-    "━━━━━━━━━━━━━━━━━━━━\\n"
-    "🧭 <b>شفافیت قابلیت‌ها</b>\\n"
+    "🌟 <b>MATIN GOLDEN VIP | باشگاه تجربه ویژه</b>\n"
+    "━━━━━━━━━━━━━━━━━━━━\n"
+    "🎧 مدیریت درخواست‌ها و صف موسیقی گروه\n"
+    "⭐ ذخیره آهنگ‌ها در علاقه‌مندی‌های شخصی\n"
+    "🎼 ساخت و مدیریت پلی‌لیست‌های اختصاصی\n"
+    "👑 مدیریت اشتراک و دسترسی‌های مالک\n"
+    "📱 دسترسی به مینی‌اپ و کاتالوگ ۲۰۰ ایده قابلیت\n"
+    "━━━━━━━━━━━━━━━━━━━━\n"
+    "🧭 <b>شفافیت قابلیت‌ها</b>\n"
     "موارد کاتالوگ، همگی به معنی فعال بودن در ربات نیستند. قابلیت‌های آماده، آزمایشی و برنامه‌ریزی‌شده جداگانه مشخص شده‌اند. مزیت فعال‌نشده به‌عنوان سرویس قابل‌استفاده معرفی نمی‌شود."
 )
 
@@ -376,38 +376,38 @@ def vip_text(user_id: int) -> str:
     exp = vip_expiry(user_id)
     status = f"🟢 فعال تا <b>{fmt_date(exp)}</b>" if exp else "⚪ عضویت فعالی ثبت نشده است"
     return (
-        "💎 <b>MATIN GOLDEN VIP</b>  <i>MEMBERSHIP CENTER</i>\\n"
-        "━━━━━━━━━━━━━━━━━━━━\\n"
-        f"📍 <b>وضعیت عضویت:</b> {status}\\n\\n"
-        "👑 <b>پلن‌های قابل درخواست</b>\\n"
-        "🥈 <code>/buy 2</code>  |  دو ماهه\\n"
-        "🥇 <code>/buy 3</code>  |  سه ماهه\\n"
-        "💠 <code>/buy 6</code>  |  شش ماهه\\n"
-        "🏆 <code>/buy 12</code> |  دوازده ماهه\\n\\n"
-        f"💳 <b>اطلاعات قیمت:</b> {html.escape(get_setting('plan_prices_text', PRICE_TEXT))}\\n"
-        "برای ثبت درخواست، فرمان پلن دلخواه را ارسال کنید.\\n"
-        "━━━━━━━━━━━━━━━━━━━━\\n"
-        "🔐 <b>فعال‌سازی اشتراک فقط پس از تأیید مالک انجام می‌شود.</b>\\n"
+        "💎 <b>MATIN GOLDEN VIP</b>  <i>MEMBERSHIP CENTER</i>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"📍 <b>وضعیت عضویت:</b> {status}\n\n"
+        "👑 <b>پلن‌های قابل درخواست</b>\n"
+        "🥈 <code>/buy 2</code>  |  دو ماهه\n"
+        "🥇 <code>/buy 3</code>  |  سه ماهه\n"
+        "💠 <code>/buy 6</code>  |  شش ماهه\n"
+        "🏆 <code>/buy 12</code> |  دوازده ماهه\n\n"
+        f"💳 <b>اطلاعات قیمت:</b> {html.escape(get_setting('plan_prices_text', PRICE_TEXT))}\n"
+        "برای ثبت درخواست، فرمان پلن دلخواه را ارسال کنید.\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "🔐 <b>فعال‌سازی اشتراک فقط پس از تأیید مالک انجام می‌شود.</b>\n"
         "⚠️ درگاه پرداخت آنلاین هنوز متصل نیست؛ تا اعلام رسمی، وجهی واریز نکنید."
     )
 
 def owner_help() -> str:
     return (
-        "👑 <b>MATIN COMMAND | کنسول فرماندهی مالک</b>\\n"
-        "━━━━━━━━━━━━━━━━━━━━\\n"
-        "💎 <b>مدیریت اشتراک‌ها</b>\\n"
-        "<code>/grant USER_ID MONTHS</code> — فعال‌سازی پلن ماهانه\\n"
-        "<code>/شارژ USER_ID DAYS</code> — شارژ با تعداد روز دلخواه\\n"
-        "<code>/grantdays USER_ID DAYS</code> — فرمان جایگزین شارژ\\n"
-        "<code>/revoke USER_ID</code> — لغو اشتراک\\n\\n"
-        "🛡 <b>مدیریت دسترسی‌ها</b>\\n"
-        "<code>/adminadd USER_ID</code> — افزودن مدیر ربات\\n"
-        "<code>/adminremove USER_ID</code> — حذف مدیر ربات\\n\\n"
-        "📊 <b>کنترل و ارتباط</b>\\n"
-        "<code>/stats</code> — گزارش آمار سامانه\\n"
-        "<code>/setprices متن</code> — تنظیم متن قیمت‌ها\\n"
-        "<code>/announce متن</code> — اطلاعیه در گروه جاری\\n"
-        "━━━━━━━━━━━━━━━━━━━━\\n"
+        "👑 <b>MATIN COMMAND | کنسول فرماندهی مالک</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "💎 <b>مدیریت اشتراک‌ها</b>\n"
+        "<code>/grant USER_ID MONTHS</code> — فعال‌سازی پلن ماهانه\n"
+        "<code>/شارژ USER_ID DAYS</code> — شارژ با تعداد روز دلخواه\n"
+        "<code>/grantdays USER_ID DAYS</code> — فرمان جایگزین شارژ\n"
+        "<code>/revoke USER_ID</code> — لغو اشتراک\n\n"
+        "🛡 <b>مدیریت دسترسی‌ها</b>\n"
+        "<code>/adminadd USER_ID</code> — افزودن مدیر ربات\n"
+        "<code>/adminremove USER_ID</code> — حذف مدیر ربات\n\n"
+        "📊 <b>کنترل و ارتباط</b>\n"
+        "<code>/stats</code> — گزارش آمار سامانه\n"
+        "<code>/setprices متن</code> — تنظیم متن قیمت‌ها\n"
+        "<code>/announce متن</code> — اطلاعیه در گروه جاری\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
         "🔐 دسترسی این کنسول فقط برای مالک اصلی است. عملیات مدیریتی مهم در گزارش سامانه ثبت می‌شوند."
     )
 
@@ -428,7 +428,7 @@ def parse_int(value: str) -> Optional[int]:
 async def owner_only(message) -> bool:
     uid = message.from_user.id if message.from_user else 0
     if uid != OWNER_ID or not OWNER_ID:
-        await safe_answer(message, "⛔ این فرمان فقط در اختیار مالک اصلی ربات است.")
+        await safe_answer(message, "🔒 این فرمان در سطح دسترسی مالک اصلی قرار دارد.")
         return False
     return True
 
@@ -457,8 +457,22 @@ def extract_media(message):
     return media, title, duration
 
 async def main():
-    if not all((BOT_TOKEN, API_ID, API_HASH, PLAYER_SESSION)):
-        raise RuntimeError("Set BOT_TOKEN, API_ID, API_HASH and PLAYER_SESSION_STRING in hosting environment.")
+    missing = [name for name, value in (
+        ("BOT_TOKEN", BOT_TOKEN), ("API_ID", API_ID),
+        ("API_HASH", API_HASH), ("PLAYER_SESSION_STRING", PLAYER_SESSION),
+    ) if not value]
+    if missing:
+        raise RuntimeError("Missing required environment variables: " + ", ".join(missing))
+    if ":" not in BOT_TOKEN or len(BOT_TOKEN) < 30:
+        raise RuntimeError("BOT_TOKEN format looks invalid. Copy the full token from BotFather.")
+    if API_ID <= 0:
+        raise RuntimeError("API_ID must be the numeric API ID from my.telegram.org.")
+    if len(API_HASH) < 20:
+        raise RuntimeError("API_HASH looks incomplete. Copy the full API Hash from my.telegram.org.")
+    if len(PLAYER_SESSION) < 50:
+        raise RuntimeError("PLAYER_SESSION_STRING looks incomplete. Generate a valid Pyrogram session string.")
+    if not MINI_APP_URL.startswith("https://"):
+        raise RuntimeError("MINI_APP_URL must be a valid HTTPS URL.")
     init_db()
 
     bot = Client("matin_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, workdir=str(DATA))
@@ -564,8 +578,8 @@ async def main():
                 parse_mode=ParseMode.HTML)
         elif data == "my_status":
             exp = vip_expiry(uid)
-            body = ("💎 عضویت VIP شما فعال است تا " + fmt_date(exp)) if exp else "▫️ در حال حاضر عضویت VIP فعالی ندارید."
-            await query.message.edit_text("📊 <b>وضعیت حساب</b>\n\n" + body,
+            body = ("💎 عضویت VIP شما تا " + fmt_date(exp) + " فعال است.") if exp else "▫️ در حال حاضر عضویت VIP فعالی ندارید."
+            await query.message.edit_text("📈 <b>داشبورد وضعیت حساب</b>\n\n" + body,
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]),
                 parse_mode=ParseMode.HTML)
         elif data == "owner" and uid == OWNER_ID:
