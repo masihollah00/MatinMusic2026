@@ -514,7 +514,7 @@ async def main():
         await message.reply_text("📢 <b>اطلاعیه مدیریت</b>\n\n" + body[1], parse_mode=ParseMode.HTML)
         audit(message.from_user.id, "announce", message.chat.id, body[1][:300])
 
-    @bot.on_message(filters.command(["queue", "صف"]))
+    @bot.on_message((filters.command(["queue"]) | filters.regex(r"^صف$")))
     async def queue_handler(_, message):
         rows = queue_rows(message.chat.id)
         if not rows:
@@ -551,7 +551,7 @@ async def main():
                 pass
         await safe_answer(message, f"⏹ صف پاک شد. {removed} درخواست حذف شد.")
 
-    @bot.on_message(filters.command(["skip", "بعدی"]))
+    @bot.on_message((filters.command(["skip"]) | filters.regex(r"^بعدی$")))
     async def skip_handler(_, message):
         if not await admin_or_group_admin(bot, message):
             return
@@ -565,7 +565,7 @@ async def main():
             return
         await safe_answer(message, f"⏭ درخواست قبلی رد شد. مورد بعدی در صف: <b>{next_row[0]['title']}</b>\nبرای پخش فایل، روی درخواست صوتی موردنظر ریپلای کنید و «پخش» بنویسید.", parse_mode=ParseMode.HTML)
 
-    @bot.on_message(filters.command(["play", "پخش"]) & filters.group)
+    @bot.on_message((filters.command(["play"]) | filters.regex(r"^پخش$")) & filters.group)
     async def play_handler(_, message):
         if not message.from_user:
             return
@@ -603,11 +603,11 @@ async def main():
                     log.warning("Playback start failed in %s: %s", message.chat.id, exc)
                     await safe_answer(message, "⚠️ درخواست ثبت شد، اما پخش شروع نشد. بررسی کنید ویس‌چت فعال باشد و حساب پخش‌کننده مجوز حضور داشته باشد.")
 
-    @bot.on_message(filters.command(["pause", "مکث"]))
+    @bot.on_message(filters.command(["pause"]) | filters.regex(r"^مکث$"))
     async def pause_handler(_, message):
         await safe_answer(message, "⏸ فرمان مکث در صف ثبت شده است؛ کنترل زنده پخش در این نسخه هنوز به رویدادهای پلیر متصل نشده.")
 
-    @bot.on_message(filters.command(["resume", "ادامه"]))
+    @bot.on_message(filters.command(["resume"]) | filters.regex(r"^ادامه$"))
     async def resume_handler(_, message):
         await safe_answer(message, "▶️ فرمان ادامه دریافت شد؛ کنترل زنده پخش در این نسخه هنوز به رویدادهای پلیر متصل نشده.")
 
