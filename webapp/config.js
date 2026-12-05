@@ -3,6 +3,6 @@ window.MATIN_CONFIG = {
   sellerName: "Matin",
   sellerUsername: "fyckiyr",
   sellerTelegramId: "8551698739",
-  matinUsername: "",
+  matinUsername: "fyckiyr",
   botUsername: ""
 };
