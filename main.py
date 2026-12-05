@@ -84,6 +84,12 @@ def init_db() -> None:
           created_at INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_queue_chat ON queue(chat_id,id);
+        CREATE TABLE IF NOT EXISTS favorites(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+          file_id TEXT NOT NULL, title TEXT NOT NULL, duration INTEGER DEFAULT 0,
+          created_at INTEGER NOT NULL, UNIQUE(user_id,file_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_favorites_user ON favorites(user_id,id);
         CREATE TABLE IF NOT EXISTS audit(
           id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER NOT NULL,
           action TEXT NOT NULL, target_id INTEGER, details TEXT,
@@ -153,6 +159,27 @@ def queue_rows(chat_id: int):
         return con.execute(
             "SELECT * FROM queue WHERE chat_id=? ORDER BY id", (chat_id,)
         ).fetchall()
+
+def favorite_add(user_id: int, file_id: str, title: str, duration: int) -> bool:
+    with db() as con:
+        cur = con.execute(
+            "INSERT OR IGNORE INTO favorites(user_id,file_id,title,duration,created_at) VALUES(?,?,?,?,?)",
+            (user_id, file_id, title[:180], duration, int(time.time())),
+        )
+        return cur.rowcount > 0
+
+def favorite_rows(user_id: int):
+    with db() as con:
+        return con.execute(
+            "SELECT * FROM favorites WHERE user_id=? ORDER BY id DESC", (user_id,)
+        ).fetchall()
+
+def favorite_get(user_id: int, position: int):
+    with db() as con:
+        return con.execute(
+            "SELECT * FROM favorites WHERE user_id=? ORDER BY id DESC LIMIT 1 OFFSET ?",
+            (user_id, position - 1),
+        ).fetchone()
 
 def queue_add(chat_id: int, user_id: int, user_name: str, file_id: str, title: str, duration: int):
     with db() as con:
@@ -224,6 +251,9 @@ HELP_TEXT = (
     "━━━━━━━━━━━━━━━━━━\n"
     "🎧 <b>مدیریت پخش و صف</b>\n"
     "• برای افزودن آهنگ، روی پیام فایل صوتی ریپلای کنید و بنویسید <code>پخش</code>.\n"
+    "• برای ذخیره آهنگ، روی فایل صوتی ریپلای کنید و <code>ذخیره</code> بفرستید.\n"
+    "• <code>/علاقه‌مندی</code> نمایش آهنگ‌های ذخیره‌شده\n"
+    "• <code>پخش‌علاقه 1</code> افزودن اولین علاقه‌مندی به صف گروه\n"
     "• <code>/queue</code> نمایش صف گروه\n"
     "• <code>/skip</code> رفتن به درخواست بعدی\n"
     "• <code>/remove 2</code> حذف مورد دوم صف\n"
@@ -611,6 +641,71 @@ async def main():
             return
         await message.reply_text("📢 <b>اطلاعیه مدیریت</b>\n\n" + html.escape(body[1]), parse_mode=ParseMode.HTML)
         audit(message.from_user.id, "announce", message.chat.id, body[1][:300])
+
+    @bot.on_message(filters.command(["favorite", "save", "ذخیره"]) | filters.regex(r"^ذخیره$"))
+    async def favorite_save_handler(_, message):
+        if not message.from_user:
+            return
+        source = message.reply_to_message
+        if not source:
+            await safe_answer(message, "برای ذخیره، روی پیام فایل صوتی ریپلای کنید و «ذخیره» را بفرستید.")
+            return
+        found = extract_media(source)
+        if not found:
+            await safe_answer(message, "پیام ریپلای‌شده فایل صوتی معتبر ندارد.")
+            return
+        media, title, duration = found
+        added = favorite_add(message.from_user.id, media.file_id, title, duration)
+        register_user(message.from_user)
+        await safe_answer(message, "⭐ به علاقه‌مندی‌ها اضافه شد." if added else "این فایل قبلاً ذخیره شده است.")
+
+    @bot.on_message(filters.command(["favorites", "علاقه‌مندی"]) | filters.regex(r"^علاقه‌مندی$"))
+    async def favorites_list_handler(_, message):
+        if not message.from_user:
+            return
+        rows = favorite_rows(message.from_user.id)
+        if not rows:
+            await safe_answer(message, "⭐ هنوز آهنگی ذخیره نکرده‌اید. روی یک فایل صوتی ریپلای کنید و «ذخیره» بفرستید.")
+            return
+        lines = ["⭐ <b>علاقه‌مندی‌های شما</b>", "━━━━━━━━━━━━━━━━━━"]
+        for index, row in enumerate(rows[:20], 1):
+            lines.append(f"{index}. {html.escape(row['title'][:80])} — {pretty_duration(row['duration'])}")
+        if len(rows) > 20:
+            lines.append(f"… و {len(rows) - 20} مورد دیگر")
+        await safe_answer(message, "\n".join(lines), parse_mode=ParseMode.HTML)
+
+    @bot.on_message((filters.command(["favplay"]) | filters.regex(r"^پخش‌علاقه\s+\d+$")) & filters.group)
+    async def favorite_play_handler(_, message):
+        if not message.from_user:
+            return
+        args = (message.text or "").split()
+        position = parse_int(args[1]) if len(args) == 2 else None
+        if not position or position < 1:
+            await safe_answer(message, "فرمت: <code>/favplay 1</code> یا <code>پخش‌علاقه 1</code>", parse_mode=ParseMode.HTML)
+            return
+        item = favorite_get(message.from_user.id, position)
+        if not item:
+            await safe_answer(message, "این شماره در فهرست علاقه‌مندی‌های شما وجود ندارد.")
+            return
+        register_user(message.from_user)
+        try:
+            item_id, queue_position = queue_add(
+                message.chat.id, message.from_user.id,
+                message.from_user.first_name or str(message.from_user.id),
+                item["file_id"], item["title"], item["duration"],
+            )
+        except ValueError as exc:
+            await safe_answer(message, str(exc))
+            return
+        await safe_answer(message, f"⭐ «{html.escape(item['title'])}» به صف اضافه شد؛ جایگاه: {queue_position}.",
+                          parse_mode=ParseMode.HTML)
+        if queue_position == 1:
+            lock = playback_locks.setdefault(message.chat.id, asyncio.Lock())
+            async with lock:
+                rows = queue_rows(message.chat.id)
+                if rows and rows[0]["id"] == item_id:
+                    if not await start_queue_item(message.chat.id, rows[0]):
+                        await safe_answer(message, "⚠️ به صف اضافه شد، اما پخش شروع نشد.")
 
     @bot.on_message((filters.command(["queue"]) | filters.regex(r"^صف$")) & filters.group)
     async def queue_handler(_, message):
