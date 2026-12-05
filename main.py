@@ -438,8 +438,6 @@ def extract_media(message):
 async def main():
     if not all((BOT_TOKEN, API_ID, API_HASH, PLAYER_SESSION)):
         raise RuntimeError("Set BOT_TOKEN, API_ID, API_HASH and PLAYER_SESSION_STRING in hosting environment.")
-    if not OWNER_ID:
-        raise RuntimeError("Set OWNER_ID to your numeric Telegram user ID.")
     init_db()
 
     bot = Client("matin_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, workdir=str(DATA))
