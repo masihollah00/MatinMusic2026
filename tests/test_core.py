@@ -46,6 +46,18 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(main.favorite_get(7, 1)["title"], "Song A")
         self.assertIsNone(main.favorite_get(7, 2))
 
+    def test_playlists_are_user_scoped_and_reject_duplicate_tracks(self):
+        first = main.playlist_create(21, "Road Trip")
+        second = main.playlist_create(22, "Road Trip")
+        self.assertIsNotNone(first)
+        self.assertIsNotNone(second)
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertTrue(main.playlist_add_track(first["id"], "audio-1", "Track", 120))
+        self.assertFalse(main.playlist_add_track(first["id"], "audio-1", "Track", 120))
+        self.assertEqual(len(main.playlist_tracks(first["id"])), 1)
+        self.assertEqual(len(main.playlist_tracks(second["id"])), 0)
+        self.assertEqual(main.playlist_get(21, "Road Trip")["id"], first["id"])
+
     def test_subscription_expiry_only_counts_active_future_rows(self):
         now = 2_000_000_000
         with main.db() as con:
