@@ -118,6 +118,18 @@ def init_db() -> None:
         if "duration_days" not in columns:
             con.execute("ALTER TABLE subscriptions ADD COLUMN duration_days INTEGER NOT NULL DEFAULT 0")
 
+def get_setting(key: str, default: str = "") -> str:
+    with db() as con:
+        row = con.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return str(row["value"]) if row else default
+
+def set_setting(key: str, value: str) -> None:
+    with db() as con:
+        con.execute(
+            "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+
 def audit(actor: int, action: str, target: Optional[int] = None, details: str = "") -> None:
     with db() as con:
         con.execute(
@@ -352,7 +364,7 @@ def vip_text(user_id: int) -> str:
         "• <code>/buy 3</code> — پلن ۳ ماهه\n"
         "• <code>/buy 6</code> — پلن ۶ ماهه\n"
         "• <code>/buy 12</code> — پلن ۱۲ ماهه\n\n"
-        f"💳 {PRICE_TEXT}\n"
+        f"💳 {html.escape(get_setting('plan_prices_text', PRICE_TEXT))}\n"
         "برای دریافت راهنمای خرید، دستور پلن موردنظر را ارسال کنید.\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "🔐 فعال‌سازی فقط پس از تأیید مالک یا تأیید امن پرداخت انجام می‌شود."
@@ -369,6 +381,7 @@ def owner_help() -> str:
         "<code>/adminadd USER_ID</code> افزودن مدیر ربات\n"
         "<code>/adminremove USER_ID</code> حذف مدیر ربات\n"
         "<code>/stats</code> آمار کلی\n"
+        "<code>/setprices متن</code> تنظیم متن قیمت پلن‌ها\n"
         "<code>/announce متن</code> اعلامیه در همین گروه\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "همه عملیات حساس در گزارش مدیریتی ثبت می‌شوند."
@@ -688,6 +701,19 @@ async def main():
         await safe_answer(message,
             f"📊 <b>گزارش MATIN MUSIC</b>\n━━━━━━━━━━━━\n👤 کاربران ثبت‌شده: <b>{users}</b>\n👥 گروه‌ها: <b>{groups}</b>\n💎 اشتراک‌های فعال: <b>{active}</b>\n🎧 درخواست‌های در صف: <b>{requests}</b>",
             parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.command(["setprices"]) | filters.regex(r"^قیمت‌ها\s+"))
+    async def set_prices_handler(_, message):
+        if not await owner_only(message):
+            return
+        args = (message.text or "").split(maxsplit=1)
+        if len(args) < 2 or not args[1].strip():
+            await safe_answer(message, "فرمت: <code>/setprices متن قیمت‌ها</code>", parse_mode=ParseMode.HTML)
+            return
+        value = args[1].strip()[:700]
+        set_setting("plan_prices_text", value)
+        audit(message.from_user.id, "set_plan_prices", None, value[:300])
+        await safe_answer(message, "✅ متن قیمت پلن‌ها ذخیره شد و در بخش VIP نمایش داده می‌شود.")
 
     @bot.on_message(filters.command(["announce"]))
     async def announce_handler(_, message):
