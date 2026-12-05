@@ -95,4 +95,6 @@ This is the target structure; modules should be added as they are implemented an
 
 ## Current repository status
 
-The repository currently contains a starter runtime and project documentation. The playback engine, database, VIP enforcement, admin centre, payment integration, and automated tests are **not yet implemented**. Update this section as milestones are actually completed.
+The repository currently contains a single-file Pyrogram runtime with SQLite persistence, owner/admin commands, arbitrary-day subscription grants, per-group queues, user-scoped favourites/playlists, and a PyTgCalls playback integration attempt. Automated unit tests cover selected database and parsing helpers; CI also checks Python compilation, runtime dependencies, JavaScript syntax, and the 200-entry Mini App catalogue. These checks do not prove Telegram voice-chat playback works in a live group.
+
+Still outstanding before production: real-group playback acceptance tests; robust voice-chat join/reconnect and stream-error handling; enforceable VIP entitlements and limits; automatic voice-chat creation; licensed music search; payment-provider integration and server-side verification; broader integration/load/restart tests; and a live Mini App API. The Mini App currently provides static feature descriptions, command copying, and seller contact only.
