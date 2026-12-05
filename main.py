@@ -15,6 +15,7 @@ working until their Telegram/provider integrations are implemented and tested.
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import os
 import re
@@ -452,13 +453,16 @@ async def main():
     @bot.on_message(filters.private & filters.command(["vip"]))
     @bot.on_message(filters.group & filters.command(["vip"]))
     async def vip_handler(_, message):
-        if message.from_user:
-            register_user(message.from_user)
+        if not message.from_user:
+            return
+        register_user(message.from_user)
         await safe_answer(message, vip_text(message.from_user.id), parse_mode=ParseMode.HTML)
 
     @bot.on_message(filters.private & filters.command(["status"]))
     @bot.on_message(filters.group & filters.command(["status"]))
     async def status_handler(_, message):
+        if not message.from_user:
+            return
         uid = message.from_user.id
         exp = vip_expiry(uid)
         text = (f"💎 عضویت شما فعال است.\nتاریخ پایان: <b>{fmt_date(exp)}</b>"
@@ -467,16 +471,32 @@ async def main():
 
     @bot.on_message(filters.command(["buy"]))
     async def buy_handler(_, message):
+        if not message.from_user:
+            return
+        register_user(message.from_user)
         args = message.text.split(maxsplit=1)
         months = parse_int(args[1]) if len(args) > 1 else None
         if months not in PLANS:
             await safe_answer(message, "💎 پلن موردنظر را مشخص کنید:\n<code>/buy 2</code>\n<code>/buy 3</code>\n<code>/buy 6</code>\n<code>/buy 12</code>", parse_mode=ParseMode.HTML)
             return
-        await safe_answer(message,
+        notice = (
             f"🧾 <b>درخواست عضویت {PLANS[months]}</b>\n"
-            f"شناسه کاربری: <code>{message.from_user.id}</code>\n\n"
-            "درگاه پرداخت هنوز پیکربندی نشده است. برای جلوگیری از پرداخت نامعتبر، فعلاً وجهی ارسال نکنید. درخواست شما را می‌توانید برای مالک ارسال کنید.",
-            parse_mode=ParseMode.HTML)
+            f"شناسه کاربری: <code>{message.from_user.id}</code>\n"
+            f"نام کاربر: {html.escape(message.from_user.first_name or 'بدون نام')}\n"
+            f"شناسه گروه/چت: <code>{message.chat.id}</code>"
+        )
+        owner_notified = False
+        try:
+            await bot.send_message(OWNER_ID, notice, parse_mode=ParseMode.HTML)
+            owner_notified = True
+        except Exception as exc:
+            log.warning("Could not notify owner about purchase request: %s", exc)
+        response = (
+            "درگاه پرداخت هنوز فعال نیست؛ هیچ وجهی ارسال نکنید. درخواست شما برای بررسی مالک ارسال شد."
+            if owner_notified else
+            "درگاه پرداخت هنوز فعال نیست؛ هیچ وجهی ارسال نکنید. فعلاً امکان ارسال خودکار درخواست به مالک وجود ندارد."
+        )
+        await safe_answer(message, notice + "\n\n" + response, parse_mode=ParseMode.HTML)
 
     @bot.on_message(filters.command(["grant"]))
     async def grant_handler(_, message):
@@ -588,7 +608,7 @@ async def main():
         if message.chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP):
             await safe_answer(message, "برای ارسال اطلاعیه، این دستور را در گروه مقصد اجرا کنید.")
             return
-        await message.reply_text("📢 <b>اطلاعیه مدیریت</b>\n\n" + body[1], parse_mode=ParseMode.HTML)
+        await message.reply_text("📢 <b>اطلاعیه مدیریت</b>\n\n" + html.escape(body[1]), parse_mode=ParseMode.HTML)
         audit(message.from_user.id, "announce", message.chat.id, body[1][:300])
 
     @bot.on_message((filters.command(["queue"]) | filters.regex(r"^صف$")) & filters.group)
