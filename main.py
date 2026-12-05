@@ -1,73 +1,637 @@
-"""Matin Music bot entry point.
+"""MATIN MUSIC VIP — Persian Telegram group music bot.
 
-The production voice player requires a valid MTProto session and a group
-where the account is allowed to join and manage voice chats.
+Implemented in this build:
+- Persian start/help menus and inline navigation
+- Persistent SQLite users, groups, admins, subscriptions, and request queue
+- Owner/admin access control and subscription administration
+- VIP plan display and safe manual activation workflow
+- Audio-file reply requests, per-group queue, queue display, skip/remove/clear
+- PyTgCalls playback when the group already has an active voice chat
+
+Important: automatic voice-chat creation, online payment processing, audio catalogue
+search, and automatic stream-end advancement are deliberately not advertised as
+working until their Telegram/provider integrations are implemented and tested.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
+import re
+import sqlite3
+import time
 from pathlib import Path
+from typing import Optional
 
 from dotenv import load_dotenv
-from pyrogram import Client
+from pyrogram import Client, filters
+from pyrogram.enums import ChatType, ParseMode
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 load_dotenv()
+BASE = Path(__file__).resolve().parent
+DATA = BASE / "data"
+MEDIA = DATA / "media"
+DATA.mkdir(exist_ok=True)
+MEDIA.mkdir(exist_ok=True)
+
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 log = logging.getLogger("matinmusic")
+OWNER_ID = int(os.getenv("OWNER_ID", "0") or 0)
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+API_ID = int(os.getenv("API_ID", "0") or 0)
+API_HASH = os.getenv("API_HASH", "").strip()
+PLAYER_SESSION = os.getenv("PLAYER_SESSION_STRING", "").strip()
+DB_PATH = Path(os.getenv("DB_PATH", str(DATA / "matinmusic.sqlite3")))
+MAX_QUEUE = int(os.getenv("MAX_QUEUE_PER_GROUP", "30"))
+PLANS = {2: "۲ ماهه", 3: "۳ ماهه", 6: "۶ ماهه", 12: "۱۲ ماهه"}
+PRICE_TEXT = os.getenv("PLAN_PRICES_TEXT", "قیمت هر پلن از پنل مالک تنظیم می‌شود.")
+DB_LOCK = asyncio.Lock()
 
+def db() -> sqlite3.Connection:
+    con = sqlite3.connect(DB_PATH, timeout=20)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
 
-def required_env(name: str) -> str:
-    value = os.getenv(name, "").strip()
-    if not value:
-        raise RuntimeError(f"Missing required environment variable: {name}")
-    return value
+def init_db() -> None:
+    with db() as con:
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS users(
+          user_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT,
+          joined_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS groups(
+          chat_id INTEGER PRIMARY KEY, title TEXT, created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS admins(
+          user_id INTEGER PRIMARY KEY, added_by INTEGER NOT NULL, added_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS subscriptions(
+          user_id INTEGER PRIMARY KEY, starts_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL, plan_months INTEGER NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active', granted_by INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS queue(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL,
+          requester_id INTEGER NOT NULL, requester_name TEXT NOT NULL,
+          file_id TEXT NOT NULL, title TEXT NOT NULL, duration INTEGER DEFAULT 0,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_queue_chat ON queue(chat_id,id);
+        CREATE TABLE IF NOT EXISTS audit(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER NOT NULL,
+          action TEXT NOT NULL, target_id INTEGER, details TEXT,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS settings(
+          key TEXT PRIMARY KEY, value TEXT NOT NULL
+        );
+        """)
 
+def audit(actor: int, action: str, target: Optional[int] = None, details: str = "") -> None:
+    with db() as con:
+        con.execute(
+            "INSERT INTO audit(actor_id,action,target_id,details,created_at) VALUES(?,?,?,?,?)",
+            (actor, action, target, details[:500], int(time.time())),
+        )
 
-async def run() -> None:
-    Path("data").mkdir(parents=True, exist_ok=True)
-    bot_token = required_env("BOT_TOKEN")
-    api_id = int(required_env("API_ID"))
-    api_hash = required_env("API_HASH")
-    session_string = required_env("PLAYER_SESSION_STRING")
+def is_admin(user_id: int) -> bool:
+    if user_id == OWNER_ID and OWNER_ID:
+        return True
+    with db() as con:
+        return con.execute("SELECT 1 FROM admins WHERE user_id=?", (user_id,)).fetchone() is not None
 
-    # The bot and the MTProto player are separate Telegram clients.
-    bot = Client(
-        "matin_bot",
-        api_id=api_id,
-        api_hash=api_hash,
-        bot_token=bot_token,
-        workdir="data",
+def vip_expiry(user_id: int) -> Optional[int]:
+    with db() as con:
+        row = con.execute(
+            "SELECT expires_at FROM subscriptions WHERE user_id=? AND status='active'",
+            (user_id,),
+        ).fetchone()
+    if row and row["expires_at"] > int(time.time()):
+        return int(row["expires_at"])
+    return None
+
+def has_vip(user_id: int) -> bool:
+    return vip_expiry(user_id) is not None
+
+def fmt_date(ts: int) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(ts))
+
+def add_months(ts: int, months: int) -> int:
+    # Billing periods use 30 days per month to keep duration deterministic.
+    return ts + months * 30 * 24 * 60 * 60
+
+def register_user(user) -> None:
+    with db() as con:
+        con.execute(
+            """INSERT INTO users(user_id,username,first_name,joined_at)
+            VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET
+            username=excluded.username, first_name=excluded.first_name""",
+            (user.id, user.username or "", user.first_name or "", int(time.time())),
+        )
+
+def register_group(chat) -> None:
+    with db() as con:
+        con.execute(
+            """INSERT INTO groups(chat_id,title,created_at) VALUES(?,?,?)
+            ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title""",
+            (chat.id, chat.title or "", int(time.time())),
+        )
+
+def queue_rows(chat_id: int):
+    with db() as con:
+        return con.execute(
+            "SELECT * FROM queue WHERE chat_id=? ORDER BY id", (chat_id,)
+        ).fetchall()
+
+def queue_add(chat_id: int, user_id: int, user_name: str, file_id: str, title: str, duration: int):
+    with db() as con:
+        count = con.execute("SELECT COUNT(*) n FROM queue WHERE chat_id=?", (chat_id,)).fetchone()["n"]
+        if count >= MAX_QUEUE:
+            raise ValueError("صف این گروه به سقف مجاز رسیده است.")
+        cur = con.execute(
+            """INSERT INTO queue(chat_id,requester_id,requester_name,file_id,title,duration,created_at)
+            VALUES(?,?,?,?,?,?,?)""",
+            (chat_id, user_id, user_name, file_id, title[:180], duration, int(time.time())),
+        )
+        return cur.lastrowid, count + 1
+
+def queue_pop(chat_id: int):
+    with db() as con:
+        row = con.execute(
+            "SELECT * FROM queue WHERE chat_id=? ORDER BY id LIMIT 1", (chat_id,)
+        ).fetchone()
+        if row:
+            con.execute("DELETE FROM queue WHERE id=?", (row["id"],))
+        return row
+
+def queue_remove(chat_id: int, position: int) -> bool:
+    with db() as con:
+        row = con.execute(
+            "SELECT id FROM queue WHERE chat_id=? ORDER BY id LIMIT 1 OFFSET ?",
+            (chat_id, position - 1),
+        ).fetchone()
+        if not row:
+            return False
+        con.execute("DELETE FROM queue WHERE id=?", (row["id"],))
+        return True
+
+def queue_clear(chat_id: int) -> int:
+    with db() as con:
+        cur = con.execute("DELETE FROM queue WHERE chat_id=?", (chat_id,))
+        return cur.rowcount
+
+def pretty_duration(seconds: int) -> str:
+    if not seconds:
+        return "نامشخص"
+    return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+def home_keyboard(is_owner: bool = False):
+    rows = [
+        [InlineKeyboardButton("🎧 راهنمای پخش", callback_data="help_play"),
+         InlineKeyboardButton("💎 عضویت VIP", callback_data="vip")],
+        [InlineKeyboardButton("📋 دستورات", callback_data="commands"),
+         InlineKeyboardButton("📊 وضعیت من", callback_data="my_status")],
+        [InlineKeyboardButton("👑 امکانات ویژه", callback_data="features")],
+    ]
+    if is_owner:
+        rows.append([InlineKeyboardButton("🛠 پنل مالک", callback_data="owner")])
+    return InlineKeyboardMarkup(rows)
+
+WELCOME = (
+    "✦ <b>MATIN MUSIC</b> <i>VIP EDITION</i> ✦\n"
+    "━━━━━━━━━━━━━━━━━━\n"
+    "🎼 <b>موسیقی، با مدیریت حرفه‌ای</b>\n"
+    "تجربه‌ای ویژه برای دورهمی‌های صوتی گروه شما.\n\n"
+    "💎 صف اختصاصی هر گروه  •  مدیریت هوشمند درخواست‌ها\n"
+    "👑 عضویت VIP  •  ابزارهای مدیریتی\n"
+    "━━━━━━━━━━━━━━━━━━\n"
+    "برای شروع، یکی از بخش‌های زیر را انتخاب کنید."
+)
+
+HELP_TEXT = (
+    "✦ <b>راهنمای MATIN MUSIC</b> ✦\n"
+    "━━━━━━━━━━━━━━━━━━\n"
+    "🎧 <b>مدیریت پخش و صف</b>\n"
+    "• برای افزودن آهنگ، روی پیام فایل صوتی ریپلای کنید و بنویسید <code>پخش</code>.\n"
+    "• <code>/queue</code> نمایش صف گروه\n"
+    "• <code>/skip</code> رفتن به درخواست بعدی\n"
+    "• <code>/remove 2</code> حذف مورد دوم صف\n"
+    "• <code>/clear</code> پاک‌کردن صف (مدیر گروه)\n"
+    "• <code>/stop</code> توقف و پاک‌کردن صف (مدیر گروه)\n"
+    "━━━━━━━━━━━━━━━━━━\n"
+    "💎 <b>عضویت و حساب</b>\n"
+    "• <code>/vip</code> مشاهده پلن‌ها\n"
+    "• <code>/status</code> وضعیت عضویت شما\n"
+    "• <code>/buy 2</code> ثبت درخواست راهنمای خرید پلن ۲ ماهه\n"
+    "━━━━━━━━━━━━━━━━━━\n"
+    "⚙️ برای پخش زنده، گروه باید ویس‌چت فعال داشته باشد و حساب پخش‌کننده مجاز به حضور در آن باشد."
+)
+
+FEATURE_TEXT = (
+    "💎 <b>باشگاه MATIN VIP</b>\n"
+    "━━━━━━━━━━━━━━━━━━\n"
+    "✦ تجربه اختصاصی‌تر برای اعضای ویژه\n"
+    "✦ مدیریت پیشرفته صف و درخواست‌ها\n"
+    "✦ فهرست علاقه‌مندی‌ها و پلی‌لیست‌ها در نقشه توسعه\n"
+    "✦ اولویت درخواست و ابزارهای DJ در نقشه توسعه\n"
+    "━━━━━━━━━━━━━━━━━━\n"
+    "⚠️ فقط قابلیت‌هایی که در نسخه فعال شده و آزمایش شده‌اند قابل استفاده‌اند؛ موارد در حال توسعه به‌عنوان قابلیت آماده فروخته نمی‌شوند."
+)
+
+def vip_text(user_id: int) -> str:
+    exp = vip_expiry(user_id)
+    status = f"✅ فعال تا <b>{fmt_date(exp)}</b>" if exp else "▫️ عضویت فعال ندارید"
+    return (
+        "💎 <b>MATIN VIP — CLUB</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"وضعیت شما: {status}\n\n"
+        "👑 <b>پلن‌های عضویت</b>\n"
+        "• <code>/buy 2</code> — پلن ۲ ماهه\n"
+        "• <code>/buy 3</code> — پلن ۳ ماهه\n"
+        "• <code>/buy 6</code> — پلن ۶ ماهه\n"
+        "• <code>/buy 12</code> — پلن ۱۲ ماهه\n\n"
+        f"💳 {PRICE_TEXT}\n"
+        "برای دریافت راهنمای خرید، دستور پلن موردنظر را ارسال کنید.\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "🔐 فعال‌سازی فقط پس از تأیید مالک یا تأیید امن پرداخت انجام می‌شود."
     )
-    player = Client(
-        "matin_player",
-        api_id=api_id,
-        api_hash=api_hash,
-        session_string=session_string,
-        workdir="data",
+
+def owner_help() -> str:
+    return (
+        "🛠 <b>پنل مدیریت مالک</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<code>/grant USER_ID MONTHS</code> فعال‌سازی VIP\n"
+        "<code>/revoke USER_ID</code> لغو VIP\n"
+        "<code>/adminadd USER_ID</code> افزودن مدیر ربات\n"
+        "<code>/adminremove USER_ID</code> حذف مدیر ربات\n"
+        "<code>/stats</code> آمار کلی\n"
+        "<code>/announce متن</code> اعلامیه در همین گروه\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "همه عملیات حساس در گزارش مدیریتی ثبت می‌شوند."
     )
 
-    log.info("Starting Telegram bot and MTProto player clients")
-    await bot.start()
+async def safe_answer(message, text: str, **kwargs):
     try:
-        await player.start()
-        log.info("Clients started. Voice playback handlers are being initialized.")
-        # Feature modules will attach handlers and PyTgCalls in the next build step.
+        return await message.reply_text(text, quote=True, **kwargs)
+    except Exception as exc:
+        log.warning("Could not send reply: %s", exc)
+        return None
+
+def parse_int(value: str) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+async def owner_only(message) -> bool:
+    uid = message.from_user.id if message.from_user else 0
+    if uid != OWNER_ID or not OWNER_ID:
+        await safe_answer(message, "⛔ این فرمان فقط در اختیار مالک اصلی ربات است.")
+        return False
+    return True
+
+async def admin_or_group_admin(client: Client, message) -> bool:
+    uid = message.from_user.id if message.from_user else 0
+    if is_admin(uid):
+        return True
+    try:
+        member = await client.get_chat_member(message.chat.id, uid)
+        if str(member.status).lower().split(".")[-1] in ("administrator", "owner"):
+            return True
+    except Exception:
+        pass
+    await safe_answer(message, "⛔ برای این عملیات به دسترسی مدیر گروه نیاز دارید.")
+    return False
+
+def extract_media(message):
+    media = message.audio or message.voice or message.document
+    if not media:
+        return None
+    mime = getattr(media, "mime_type", "") or ""
+    if message.document and not mime.startswith("audio/"):
+        return None
+    title = getattr(media, "title", None) or getattr(media, "file_name", None) or "فایل صوتی"
+    duration = int(getattr(media, "duration", 0) or 0)
+    return media, title, duration
+
+async def main():
+    if not all((BOT_TOKEN, API_ID, API_HASH, PLAYER_SESSION)):
+        raise RuntimeError("Set BOT_TOKEN, API_ID, API_HASH and PLAYER_SESSION_STRING in hosting environment.")
+    if not OWNER_ID:
+        raise RuntimeError("Set OWNER_ID to your numeric Telegram user ID.")
+    init_db()
+
+    bot = Client("matin_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, workdir=str(DATA))
+    player = Client("matin_player", api_id=API_ID, api_hash=API_HASH,
+                    session_string=PLAYER_SESSION, workdir=str(DATA))
+
+    calls = None
+    playback_locks: dict[int, asyncio.Lock] = {}
+    try:
+        from pytgcalls import PyTgCalls
+        from pytgcalls.types import MediaStream
+        calls = PyTgCalls(player)
+    except Exception as exc:
+        log.warning("PyTgCalls unavailable; queue/admin commands remain available: %s", exc)
+        MediaStream = None
+
+    await bot.start()
+    await player.start()
+    if calls:
+        await calls.start()
+    log.info("MATIN MUSIC VIP started")
+
+    @bot.on_message(filters.private & filters.command(["start", "menu"]))
+    async def start_handler(_, message):
+        register_user(message.from_user)
+        await message.reply_text(WELCOME, reply_markup=home_keyboard(message.from_user.id == OWNER_ID),
+                                 parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.private & filters.command(["help", "راهنما"]))
+    async def help_private(_, message):
+        register_user(message.from_user)
+        await message.reply_text(HELP_TEXT, parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.group & filters.command(["start", "help"]))
+    async def group_welcome(_, message):
+        register_group(message.chat)
+        await message.reply_text(WELCOME + "\n\n" + HELP_TEXT,
+                                 parse_mode=ParseMode.HTML,
+                                 reply_markup=home_keyboard())
+
+    @bot.on_callback_query()
+    async def callback_handler(_, query):
+        uid = query.from_user.id
+        data = query.data or ""
+        if data == "home":
+            await query.message.edit_text(WELCOME, reply_markup=home_keyboard(uid == OWNER_ID),
+                                          parse_mode=ParseMode.HTML)
+        elif data in ("help_play", "commands"):
+            await query.message.edit_text(HELP_TEXT, reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]),
+                parse_mode=ParseMode.HTML)
+        elif data == "vip":
+            await query.message.edit_text(vip_text(uid), reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]),
+                parse_mode=ParseMode.HTML)
+        elif data == "features":
+            await query.message.edit_text(FEATURE_TEXT, reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]),
+                parse_mode=ParseMode.HTML)
+        elif data == "my_status":
+            exp = vip_expiry(uid)
+            body = ("💎 عضویت VIP شما فعال است تا " + fmt_date(exp)) if exp else "▫️ در حال حاضر عضویت VIP فعالی ندارید."
+            await query.message.edit_text("📊 <b>وضعیت حساب</b>\n\n" + body,
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]),
+                parse_mode=ParseMode.HTML)
+        elif data == "owner" and uid == OWNER_ID:
+            await query.message.edit_text(owner_help(), parse_mode=ParseMode.HTML,
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ بازگشت", callback_data="home")]]))
+        else:
+            await query.answer("این بخش در دسترس نیست.", show_alert=True)
+            return
+        await query.answer()
+
+    @bot.on_message(filters.private & filters.command(["vip"]))
+    @bot.on_message(filters.group & filters.command(["vip"]))
+    async def vip_handler(_, message):
+        if message.from_user:
+            register_user(message.from_user)
+        await safe_answer(message, vip_text(message.from_user.id), parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.private & filters.command(["status"]))
+    @bot.on_message(filters.group & filters.command(["status"]))
+    async def status_handler(_, message):
+        uid = message.from_user.id
+        exp = vip_expiry(uid)
+        text = (f"💎 عضویت شما فعال است.\nتاریخ پایان: <b>{fmt_date(exp)}</b>"
+                if exp else "▫️ عضویت VIP فعالی برای حساب شما ثبت نشده است.")
+        await safe_answer(message, "📊 <b>وضعیت حساب</b>\n\n" + text, parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.command(["buy"]))
+    async def buy_handler(_, message):
+        args = message.text.split(maxsplit=1)
+        months = parse_int(args[1]) if len(args) > 1 else None
+        if months not in PLANS:
+            await safe_answer(message, "💎 پلن موردنظر را مشخص کنید:\n<code>/buy 2</code>\n<code>/buy 3</code>\n<code>/buy 6</code>\n<code>/buy 12</code>", parse_mode=ParseMode.HTML)
+            return
+        await safe_answer(message,
+            f"🧾 <b>درخواست عضویت {PLANS[months]}</b>\n"
+            f"شناسه کاربری: <code>{message.from_user.id}</code>\n\n"
+            "درگاه پرداخت هنوز پیکربندی نشده است. برای جلوگیری از پرداخت نامعتبر، فعلاً وجهی ارسال نکنید. درخواست شما را می‌توانید برای مالک ارسال کنید.",
+            parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.command(["grant"]))
+    async def grant_handler(_, message):
+        if not await owner_only(message):
+            return
+        args = message.text.split()
+        if len(args) != 3:
+            await safe_answer(message, "فرمت صحیح: <code>/grant USER_ID MONTHS</code>", parse_mode=ParseMode.HTML)
+            return
+        target, months = parse_int(args[1]), parse_int(args[2])
+        if not target or months not in PLANS:
+            await safe_answer(message, "شناسه یا مدت اشتباه است. مدت‌های مجاز: 2، 3، 6، 12")
+            return
+        now = int(time.time())
+        current = vip_expiry(target)
+        start = current if current and current > now else now
+        expiry = add_months(start, months)
+        with db() as con:
+            con.execute("""INSERT INTO subscriptions(user_id,starts_at,expires_at,plan_months,status,granted_by)
+                VALUES(?,?,?,?, 'active', ?)
+                ON CONFLICT(user_id) DO UPDATE SET starts_at=excluded.starts_at,
+                expires_at=excluded.expires_at,plan_months=excluded.plan_months,
+                status='active',granted_by=excluded.granted_by""",
+                (target, now, expiry, months, message.from_user.id))
+        audit(message.from_user.id, "vip_grant", target, f"months={months};expires={expiry}")
+        await safe_answer(message, f"✅ عضویت {PLANS[months]} برای <code>{target}</code> تا <b>{fmt_date(expiry)}</b> فعال شد.", parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.command(["revoke"]))
+    async def revoke_handler(_, message):
+        if not await owner_only(message):
+            return
+        args = message.text.split()
+        target = parse_int(args[1]) if len(args) == 2 else None
+        if not target:
+            await safe_answer(message, "فرمت صحیح: <code>/revoke USER_ID</code>", parse_mode=ParseMode.HTML)
+            return
+        with db() as con:
+            cur = con.execute("UPDATE subscriptions SET status='revoked' WHERE user_id=?", (target,))
+        audit(message.from_user.id, "vip_revoke", target)
+        await safe_answer(message, "✅ عضویت لغو شد." if cur.rowcount else "برای این کاربر اشتراک فعالی ثبت نشده است.")
+
+    @bot.on_message(filters.command(["adminadd", "adminremove"]))
+    async def admin_handler(_, message):
+        if not await owner_only(message):
+            return
+        args = message.text.split()
+        target = parse_int(args[1]) if len(args) == 2 else None
+        if not target or target == OWNER_ID:
+            await safe_answer(message, "فرمت: <code>/adminadd USER_ID</code> یا <code>/adminremove USER_ID</code>", parse_mode=ParseMode.HTML)
+            return
+        add = message.command[0].lower() == "adminadd"
+        with db() as con:
+            if add:
+                con.execute("INSERT OR REPLACE INTO admins(user_id,added_by,added_at) VALUES(?,?,?)",
+                            (target, message.from_user.id, int(time.time())))
+            else:
+                con.execute("DELETE FROM admins WHERE user_id=?", (target,))
+        audit(message.from_user.id, "admin_add" if add else "admin_remove", target)
+        await safe_answer(message, "✅ دسترسی مدیر ثبت شد." if add else "✅ دسترسی مدیر حذف شد.")
+
+    @bot.on_message(filters.command(["stats"]))
+    async def stats_handler(_, message):
+        if not await owner_only(message):
+            return
+        with db() as con:
+            users = con.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+            groups = con.execute("SELECT COUNT(*) n FROM groups").fetchone()["n"]
+            active = con.execute("SELECT COUNT(*) n FROM subscriptions WHERE status='active' AND expires_at>?",
+                                 (int(time.time()),)).fetchone()["n"]
+            requests = con.execute("SELECT COUNT(*) n FROM queue").fetchone()["n"]
+        await safe_answer(message,
+            f"📊 <b>گزارش MATIN MUSIC</b>\n━━━━━━━━━━━━\n👤 کاربران ثبت‌شده: <b>{users}</b>\n👥 گروه‌ها: <b>{groups}</b>\n💎 اشتراک‌های فعال: <b>{active}</b>\n🎧 درخواست‌های در صف: <b>{requests}</b>",
+            parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.command(["announce"]))
+    async def announce_handler(_, message):
+        if not await owner_only(message):
+            return
+        body = message.text.split(maxsplit=1)
+        if len(body) < 2:
+            await safe_answer(message, "متن اطلاعیه را بعد از دستور بنویسید: <code>/announce متن</code>", parse_mode=ParseMode.HTML)
+            return
+        if message.chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP):
+            await safe_answer(message, "برای ارسال اطلاعیه، این دستور را در گروه مقصد اجرا کنید.")
+            return
+        await message.reply_text("📢 <b>اطلاعیه مدیریت</b>\n\n" + body[1], parse_mode=ParseMode.HTML)
+        audit(message.from_user.id, "announce", message.chat.id, body[1][:300])
+
+    @bot.on_message(filters.command(["queue", "صف"]))
+    async def queue_handler(_, message):
+        rows = queue_rows(message.chat.id)
+        if not rows:
+            await safe_answer(message, "🎧 صف این گروه در حال حاضر خالی است.")
+            return
+        lines = ["🎼 <b>صف پخش MATIN MUSIC</b>", "━━━━━━━━━━━━━━━━━━"]
+        for i, row in enumerate(rows[:20], 1):
+            lines.append(f"{i}. {row['title'][:70]} — <i>{row['requester_name'][:30]}</i>")
+        if len(rows) > 20:
+            lines.append(f"… و {len(rows)-20} درخواست دیگر")
+        await safe_answer(message, "\n".join(lines), parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.command(["remove"]))
+    async def remove_handler(_, message):
+        if not await admin_or_group_admin(bot, message):
+            return
+        args = message.text.split()
+        pos = parse_int(args[1]) if len(args) == 2 else None
+        if not pos or pos < 1:
+            await safe_answer(message, "فرمت صحیح: <code>/remove 2</code>", parse_mode=ParseMode.HTML)
+            return
+        await safe_answer(message, "✅ درخواست از صف حذف شد." if queue_remove(message.chat.id, pos)
+                          else "این شماره در صف وجود ندارد.")
+
+    @bot.on_message(filters.command(["clear", "stop"]))
+    async def clear_handler(_, message):
+        if not await admin_or_group_admin(bot, message):
+            return
+        removed = queue_clear(message.chat.id)
+        if calls:
+            try:
+                await calls.leave_call(message.chat.id)
+            except Exception:
+                pass
+        await safe_answer(message, f"⏹ صف پاک شد. {removed} درخواست حذف شد.")
+
+    @bot.on_message(filters.command(["skip", "بعدی"]))
+    async def skip_handler(_, message):
+        if not await admin_or_group_admin(bot, message):
+            return
+        row = queue_pop(message.chat.id)
+        if not row:
+            await safe_answer(message, "صف خالی است.")
+            return
+        next_row = queue_rows(message.chat.id)
+        if not next_row:
+            await safe_answer(message, f"⏭ درخواست «{row['title']}» از صف برداشته شد؛ صف بعدی خالی است.")
+            return
+        await safe_answer(message, f"⏭ درخواست قبلی رد شد. مورد بعدی در صف: <b>{next_row[0]['title']}</b>\nبرای پخش فایل، روی درخواست صوتی موردنظر ریپلای کنید و «پخش» بنویسید.", parse_mode=ParseMode.HTML)
+
+    @bot.on_message(filters.command(["play", "پخش"]) & filters.group)
+    async def play_handler(_, message):
+        if not message.from_user:
+            return
+        media_message = message.reply_to_message
+        if not media_message:
+            await safe_answer(message, "🎵 برای افزودن آهنگ، روی یک فایل صوتی ریپلای کنید و بنویسید <code>پخش</code>.\nجست‌وجوی آنلاین تا اتصال منبع مجاز موسیقی فعال نشده، در دسترس نیست.", parse_mode=ParseMode.HTML)
+            return
+        found = extract_media(media_message)
+        if not found:
+            await safe_answer(message, "این پیام فایل صوتی قابل پخش ندارد. یک فایل صوتی یا ویس معتبر ارسال کنید.")
+            return
+        media, title, duration = found
+        register_user(message.from_user)
+        register_group(message.chat)
+        try:
+            item_id, position = queue_add(message.chat.id, message.from_user.id,
+                message.from_user.first_name or str(message.from_user.id),
+                media.file_id, title, duration)
+        except ValueError as exc:
+            await safe_answer(message, f"⚠️ {exc}")
+            return
+        await safe_answer(message,
+            f"✅ <b>به صف اضافه شد</b>\n🎵 {title[:100]}\n⏱ {pretty_duration(duration)}\n📍 جایگاه در صف: <b>{position}</b>\n🆔 <code>{item_id}</code>",
+            parse_mode=ParseMode.HTML)
+        # Actual streaming is started only when PyTgCalls is available and the
+        # MTProto account is already in a compatible active group voice chat.
+        if calls and MediaStream and position == 1:
+            lock = playback_locks.setdefault(message.chat.id, asyncio.Lock())
+            async with lock:
+                try:
+                    local = await bot.download_media(media_message, file_name=str(MEDIA / f"{message.chat.id}_{item_id}"))
+                    if local:
+                        await calls.play(message.chat.id, MediaStream(local))
+                except Exception as exc:
+                    log.warning("Playback start failed in %s: %s", message.chat.id, exc)
+                    await safe_answer(message, "⚠️ درخواست ثبت شد، اما پخش شروع نشد. بررسی کنید ویس‌چت فعال باشد و حساب پخش‌کننده مجوز حضور داشته باشد.")
+
+    @bot.on_message(filters.command(["pause", "مکث"]))
+    async def pause_handler(_, message):
+        await safe_answer(message, "⏸ فرمان مکث در صف ثبت شده است؛ کنترل زنده پخش در این نسخه هنوز به رویدادهای پلیر متصل نشده.")
+
+    @bot.on_message(filters.command(["resume", "ادامه"]))
+    async def resume_handler(_, message):
+        await safe_answer(message, "▶️ فرمان ادامه دریافت شد؛ کنترل زنده پخش در این نسخه هنوز به رویدادهای پلیر متصل نشده.")
+
+    @bot.on_message(filters.text & filters.group & ~filters.command(["start", "help", "vip", "status", "buy", "grant", "revoke", "adminadd", "adminremove", "stats", "announce", "queue", "صف", "remove", "clear", "stop", "skip", "بعدی", "play", "پخش", "pause", "مکث", "resume", "ادامه"]))
+    async def natural_play_hint(_, message):
+        # Friendly discovery: support "پخش ..." requests without pretending
+        # that title-based search is available yet.
+        text = (message.text or "").strip()
+        if text.startswith("پخش ") and len(text) > 4:
+            await safe_answer(message, "🔎 جست‌وجوی عنوان هنوز به منبع موسیقی مجاز متصل نشده است. فعلاً روی فایل صوتی ریپلای کنید و «پخش» بنویسید.")
+
+    try:
         await asyncio.Event().wait()
     finally:
+        if calls:
+            await calls.stop()
         await player.stop()
         await bot.stop()
 
-
 if __name__ == "__main__":
     try:
-        asyncio.run(run())
+        asyncio.run(main())
     except KeyboardInterrupt:
         pass
     except Exception:
-        log.exception("Matin Music stopped during startup")
+        log.exception("MATIN MUSIC VIP terminated")
         raise
