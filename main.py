@@ -43,11 +43,22 @@ logging.basicConfig(
 log = logging.getLogger("matinmusic")
 OWNER_ID = 8551698739  # Matin: fixed owner Telegram ID
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-API_ID = int(os.getenv("API_ID", "0") or 0)
+def read_int_env(name: str, default: int, minimum: int, maximum: int) -> int:
+    raw = os.getenv(name, str(default)).strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise RuntimeError(f"Environment variable {name} must be a whole number.")
+    if not minimum <= value <= maximum:
+        raise RuntimeError(f"Environment variable {name} must be between {minimum} and {maximum}.")
+    return value
+
+API_ID = read_int_env("API_ID", 0, 0, 2147483647)
 API_HASH = os.getenv("API_HASH", "").strip()
 PLAYER_SESSION = os.getenv("PLAYER_SESSION_STRING", "").strip()
-DB_PATH = Path(os.getenv("DB_PATH", str(DATA / "matinmusic.sqlite3")))
-MAX_QUEUE = int(os.getenv("MAX_QUEUE_PER_GROUP", "30"))
+DB_PATH = Path(os.getenv("DB_PATH", str(DATA / "matinmusic.sqlite3"))).expanduser()
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+MAX_QUEUE = read_int_env("MAX_QUEUE_PER_GROUP", 30, 1, 500)
 PLANS = {2: "۲ ماهه", 3: "۳ ماهه", 6: "۶ ماهه", 12: "۱۲ ماهه"}
 PRICE_TEXT = os.getenv("PLAN_PRICES_TEXT", "قیمت هر پلن از پنل مالک تنظیم می‌شود.")
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://masihollah00.github.io/MatinMusic2026/").strip()
@@ -296,16 +307,16 @@ def pretty_duration(seconds: int) -> str:
 
 def home_keyboard(is_owner: bool = False, mini_app: bool = True):
     rows = [
-        [InlineKeyboardButton("🎧 راهنمای پخش", callback_data="help_play"),
-         InlineKeyboardButton("💎 عضویت VIP", callback_data="vip")],
-        [InlineKeyboardButton("📋 دستورات", callback_data="commands"),
-         InlineKeyboardButton("📊 وضعیت من", callback_data="my_status")],
-        [InlineKeyboardButton("👑 امکانات ویژه", callback_data="features")],
+        [InlineKeyboardButton("🎧 مرکز پخش موسیقی", callback_data="help_play"),
+         InlineKeyboardButton("💎 باشگاه عضویت VIP", callback_data="vip")],
+        [InlineKeyboardButton("🎛 راهنمای فرمان‌ها", callback_data="commands"),
+         InlineKeyboardButton("📈 داشبورد حساب من", callback_data="my_status")],
+        [InlineKeyboardButton("🌟 تجربه و قابلیت‌ها", callback_data="features")],
     ]
     if mini_app and MINI_APP_URL.startswith("https://"):
-        rows.insert(0, [InlineKeyboardButton("🚀 ورود به مینی‌اپ VIP", web_app=WebAppInfo(url=MINI_APP_URL))])
+        rows.insert(0, [InlineKeyboardButton("🎹 ورود به استودیو دیجیتال MATIN", web_app=WebAppInfo(url=MINI_APP_URL))])
     if is_owner:
-        rows.append([InlineKeyboardButton("🛠 پنل مالک", callback_data="owner")])
+        rows.append([InlineKeyboardButton("👑 کنسول فرماندهی مالک", callback_data="owner")])
     return InlineKeyboardMarkup(rows)
 
 WELCOME = (
