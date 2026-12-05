@@ -9,6 +9,7 @@ A Persian-first Telegram music bot with Persian menus, persistent group queues, 
 
 - [راهنمای کاربران فارسی](docs/USER_GUIDE_FA.md)
 - [راهنمای مالک و راه‌اندازی فارسی](docs/OWNER_GUIDE_FA.md)
+- [راهنمای نصب روی Wispbyte](docs/WISPBYTE_SETUP_FA.md)
 - [VIP feature catalogue](docs/VIP_FEATURE_CATALOG.md)
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Product roadmap](docs/PRODUCT_ROADMAP.md)
