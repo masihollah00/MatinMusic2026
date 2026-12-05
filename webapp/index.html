@@ -83,6 +83,13 @@ function renderFeatureFilters(){
  const el=document.getElementById("featureFilters");
  el.innerHTML=["همه",...featureGroups.map(x=>x.category)].map(category=>'<button class="pill '+(activeFeatureCategory===category?'active':'')+'" data-feature-category="'+esc(category)+'">'+esc(category)+'</button>').join("");
 }
+function renderFeatures(){
+ const q=(document.getElementById("featureSearch")?.value||"").trim().toLocaleLowerCase("fa");
+ const filtered=features.filter(x=>(activeFeatureCategory==="همه"||x.category===activeFeatureCategory)&&(!q||(x.name+" "+x.category+" "+x.description).toLocaleLowerCase("fa").includes(q)));
+ document.getElementById("featureShown").textContent=filtered.length.toLocaleString("fa");
+ document.getElementById("featureList").innerHTML=filtered.map((x,i)=>'<article class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span style="color:#54f4ff;font-size:10px;font-weight:800">'+String(i+1).padStart(3,"0")+'</span><span style="color:#aab2d2;font-size:9px">'+esc(x.category)+'</span></div><h3 style="margin-top:9px">'+esc(x.name)+'</h3><p>'+esc(x.description)+'</p><span class="tag '+x.status+'">'+(x.status==="ok"?"آماده در کد":x.status==="partial"?"نیازمند تست / شرط اجرا":"در نقشه توسعه")+'</span></article>').join("")||'<div class="contact"><b>نتیجه‌ای پیدا نشد</b><p>عبارت دیگری جست‌وجو کن یا دسته «همه» را انتخاب کن.</p></div>';
+}
+document.getElementById("featureFilters").addEventListener("click",e=>{const b=e.target.closest("[data-feature-category]");if(!b)return;activeFeatureCategory=b.dataset.featureCategory;renderFeatureFilters();renderFeatures();});
 function renderPlans(){document.getElementById('plans').innerHTML=[['۲ ماهه','/buy 2'],['۳ ماهه','/buy 3'],['۶ ماهه','/buy 6'],['۱۲ ماهه','/buy 12']].map(p=>'<div class="plan"><b>💎 اشتراک '+p[0]+'</b><p>قیمت و شرایط را در گفتگوی مستقیم با فروشنده هماهنگ کن.</p><button class="btn primary" onclick="contactSeller(\''+p[1]+'\')">درخواست خرید '+p[0]+'</button></div>').join('');}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function showToast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),1600);}
