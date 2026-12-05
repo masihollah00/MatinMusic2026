@@ -3,7 +3,7 @@
 
 A Persian-first Telegram music bot with Persian menus, persistent group queues, subscription administration, owner controls, and a PyTgCalls integration path.
 
-> **Release status:** Early functional build, not production-complete. The current code implements Persian menus, SQLite persistence, VIP status/manual grants, owner/admin commands, and group request queues. Automatic voice-chat creation, robust stream lifecycle/auto-advance, title-based catalogue search, online payments, and several premium extras are still pending real implementation and tests.
+> **Release status:** Functional development build; not yet production-certified. The current code includes Persian menus, SQLite persistence, owner/admin controls, arbitrary-day VIP grants, purchase-request forwarding, per-group queues, PyTgCalls stream-end auto-advance, and live pause/resume commands. Playback still requires an already active group voice chat and a permitted player account. Real-group playback testing, automatic call creation, licensed title search, payment verification, and advanced premium modules remain outstanding.
 
 ## Guides
 
@@ -23,17 +23,21 @@ A Persian-first Telegram music bot with Persian menus, persistent group queues, 
 - Configurable plan display for 2, 3, 6, and 12 months
 - Group queue storage, queue display, item removal, and clear
 - Reply-to-audio-file request flow
-- PyTgCalls startup and a best-effort attempt to play in an already active voice chat
+- PyTgCalls playback attempt in an already active voice chat
+- Stream-end callback that removes the completed queue item and attempts the next item
+- Group-admin pause/resume controls
+- Owner purchase-request notification and arbitrary-day VIP extension
+- Automated unit tests for Persian digit parsing, subscription expiry, and queue/database operations
 
 ## Not yet production-ready
 
 - Automatic creation/start of a Telegram voice chat
-- Reliable automatic next-track handling on stream-end events
-- Fully working pause/resume and stream controls
+- Live playback behavior still needs testing in real Telegram groups; network, permissions, and PyTgCalls runtime can prevent a track from starting
+- Automatic creation/start of a Telegram voice chat
 - Online title search and a lawful licensed music source
 - Online payment gateway and server-side payment verification
 - Playlists, favourites, referral system, scheduled sessions, and advanced analytics
-- Automated and real-group integration tests
+- Real-group integration tests against Telegram voice chats
 
 Do not sell or advertise pending items as working VIP benefits.
 
