@@ -86,7 +86,7 @@ def plan_prices():
 
 def format_plan_prices(prices=None):
     prices=prices or plan_prices()
-    return "\\n".join(f"{months} ماهه: {amount:,} تومان" for months,amount in prices.items())
+    return "\n".join(f"{months} ماهه: {amount:,} تومان" for months,amount in prices.items())
 
 def audit(actor, action, target=None, details=""):
     with db() as con:
@@ -494,7 +494,7 @@ async def play_playlist(update, context):
         pl=con.execute("SELECT id FROM playlists WHERE user_id=? AND name=?",(update.effective_user.id,name)).fetchone()
         if not pl:
             await reply(update,"پلی‌لیست موردنظر پیدا نشد."); return
-        tracks=con.execute("SELECT file_id,title FROM playlist_tracks WHERE playlist_id=? ORDER BY id LIMIT 10",(pl["id"],)).fetchall()
+        tracks=con.execute("SELECT file_id,title FROM playlist_tracks WHERE playlist_id=? ORDER BY id LIMIT ?",(pl["id"],MAX_PLAYLIST_DELIVERY)).fetchall()
     if not tracks:
         await reply(update,"این پلی‌لیست هنوز فایلی ندارد."); return
     await reply(update,f"🎼 ارسال {len(tracks)} فایل اول پلی‌لیست «{html.escape(name)}» آغاز شد. این ارسال پیام صوتی است، نه پخش زنده ویس‌چت.",parse_mode=ParseMode.HTML)
