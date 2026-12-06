@@ -219,7 +219,7 @@ async def grant(update, context, days=None):
     audit(update.effective_user.id,"grant_vip",uid,f"{amount} {'days' if days else 'months'}")
     await reply(update,f"✅ اشتراک کاربر <code>{uid}</code> تا {fmt_date(end)} فعال شد.",parse_mode=ParseMode.HTML)
 
-async def grant_months(update, context): await grant(update,context,False)
+async def grant_months(update, context): await grant(update,context,None)
 async def grant_days(update, context): await grant(update,context,True)
 
 async def revoke(update, context):
