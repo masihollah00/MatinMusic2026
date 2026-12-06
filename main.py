@@ -155,7 +155,9 @@ HELP = (
     "💎 <b>حساب و عضویت</b>\n"
     "• <code>/vip</code> — مشاهده پلن‌ها و شرایط\n"
     "• <code>/status</code> — بررسی وضعیت اشتراک\n"
-    "• <code>/buy 2</code> — ثبت درخواست پلن دوماهه\n"
+    "• <code>/buy 1</code> تا <code>/buy 12</code> — ثبت سفارش یکی از پنج پلن\n"
+    "• «پروفایل» — آمار شخصی و روزهای باقی‌مانده VIP\n"
+    "• «آمارگروه» — رتبه‌بندی درخواست‌دهندگان ۳۰ روز اخیر گروه\n"
     "━━━━━━━━━━━━━━━━━━━━\n"
     "ℹ️ <b>توضیح عملکرد:</b> در نسخه فعلی، فایل صوتی به‌صورت پیام عادی در گروه ارسال می‌شود. پخش زنده ویس‌چت، جست‌وجوی آنلاین و پرداخت خودکار هنوز فعال نیست."
 )
@@ -548,7 +550,7 @@ async def callback(update, context):
                 con.execute("UPDATE vip_orders SET status='rejected',decided_at=?,decided_by=? WHERE id=?",(int(time.time()),uid,oid))
                 audit(uid,"vip_order_rejected",target,f"order={oid}")
         if key.startswith("vipapprove:"):
-            try: await context.bot.send_message(chat_id=target,text=f"🎉 اشتراک MATIN VIP شما فعال شد.\\nپلن: {months} ماهه\\nاعتبار تا: {fmt_date(end)}")
+            try: await context.bot.send_message(chat_id=target,text=f"🎉 اشتراک MATIN VIP شما فعال شد.\nپلن: {months} ماهه\nاعتبار تا: {fmt_date(end)}")
             except Exception: pass
             await q.edit_message_text(f"✅ سفارش #{oid} تأیید شد و اشتراک {months} ماهه فعال شد.")
         else:
@@ -560,7 +562,7 @@ async def callback(update, context):
     if key=="home": text=WELCOME; markup=main_keyboard(uid)
     elif key=="help": text=HELP; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="vip":
-        exp=expiry(uid); text=f"💎 وضعیت عضویت: {'فعال تا '+fmt_date(exp) if exp else 'غیرفعال'}\nپلن‌ها: /buy 2، /buy 3، /buy 6، /buy 12"; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
+        exp=expiry(uid); text=f"💎 وضعیت عضویت: {'فعال تا '+fmt_date(exp) if exp else 'غیرفعال'}\nپلن‌ها: /buy 1، /buy 2، /buy 3، /buy 6، /buy 12"; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="status":
         exp=expiry(uid); text=f"📈 وضعیت حساب: {'فعال تا '+fmt_date(exp) if exp else 'بدون اشتراک فعال'}"; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="profile":
@@ -584,7 +586,7 @@ async def callback(update, context):
     elif key=="ownerorders" and owner(uid):
         with db() as con:
             orders=con.execute("SELECT id,user_id,plan_months,amount_toman FROM vip_orders WHERE status='pending' ORDER BY created_at DESC LIMIT 10").fetchall()
-        text="🧾 <b>سفارش‌های در انتظار بررسی</b>\n"+("\n".join(f"#{x['id']} • کاربر {x['user_id']} • {x['plan_months']} ماه • {x['amount_toman']:,} تومان" for x in orders) if orders else "سفارش بازی وجود ندارد.")
+        text="🧾 <b>سفارش‌های در انتظار بررسی</b>\n"+("\n".join(f"#{x['id']} • کاربر {x['user_id']} • {x['plan_months']} ماه • {x['amount_toman']:,} تومان" for x in orders) if orders else "سفارشی برای بررسی وجود ندارد.")
         rows=[[InlineKeyboardButton(f"✅ تأیید #{x['id']}",callback_data=f"vipapprove:{x['id']}"),InlineKeyboardButton(f"❌ رد #{x['id']}",callback_data=f"vipreject:{x['id']}")] for x in orders]
         rows.append([InlineKeyboardButton("🏠 بازگشت",callback_data="home")])
         markup=InlineKeyboardMarkup(rows)
