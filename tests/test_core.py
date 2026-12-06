@@ -93,5 +93,13 @@ class CoreTests(unittest.TestCase):
         self.assertEqual((row["status"], row["amount_toman"]), ("pending", 210000))
 
 
+    def test_owner_plan_prices_are_persisted_and_formatted(self):
+        self.assertEqual(main.plan_prices(), {1: 70000, 2: 140000, 3: 210000, 6: 420000, 12: 840000})
+        main.set_setting("plan_price_1", "99000")
+        prices = main.plan_prices()
+        self.assertEqual(prices[1], 99000)
+        self.assertIn("\n", main.format_plan_prices(prices))
+
+
 if __name__ == "__main__":
     unittest.main()
