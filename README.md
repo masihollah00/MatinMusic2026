@@ -23,7 +23,7 @@ The owner Telegram ID is fixed in code as `8551698739`.
 - Democratic queue skip voting: each human group member can vote once per queue item with `رأی‌بعدی`; a small group-size-based quorum removes the current queue item and sends the next audio message
 - Personal favourites with add/list/remove actions
 - Personal playlists: free accounts can create up to 3; active VIP accounts up to 20; each playlist stores up to 50 audio files
-- Add audio to a playlist by replying to an audio message; list, send (up to 10 audio messages per request), and delete personal playlists
+- Add audio to a playlist by replying to an audio message; list, send (up to 10 audio messages per request), and delete personal playlists; rename a playlist and remove an individual track by its displayed number
 - Personal profile with request, favourite, playlist and VIP-day counts; group leaderboard for the top requesters in the last 30 days
 - Reply to an audio file with `پخش` in a group: the bot sends the first queued file as a normal group audio message when it has permission
 - VIP order ledger with owner approval/rejection buttons and an owner dashboard for pending orders; owner can update all five plan prices with `/setprices 70000 140000 210000 420000 840000`
