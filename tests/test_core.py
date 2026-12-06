@@ -117,7 +117,7 @@ class CoreTests(unittest.TestCase):
                 (-200, 2, 600, 2, 100))
             limits = [row["max_requests"] for row in con.execute(
                 "SELECT max_requests FROM group_settings ORDER BY chat_id")]
-        self.assertEqual(limits, [5, 2])
+        self.assertEqual(limits, [2, 5])
 
     def test_each_member_can_vote_only_once_per_queue_item(self):
         with main.db() as con:
