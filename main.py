@@ -35,6 +35,8 @@ MAX_PLAYLISTS_FREE = 3
 MAX_PLAYLISTS_VIP = 20
 MAX_TRACKS_PER_PLAYLIST = 50
 MAX_PLAYLIST_DELIVERY = 10
+DEFAULT_GROUP_REQUEST_LIMIT = 3
+GROUP_REQUEST_WINDOW = 600
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://masihollah00.github.io/MatinMusic2026/").strip()
 PRICE_DEFAULT = "۱ ماهه: ۷۰٬۰۰۰ تومان | ۲ ماهه: ۱۴۰٬۰۰۰ تومان | ۳ ماهه: ۲۱۰٬۰۰۰ تومان | ۶ ماهه: ۴۲۰٬۰۰۰ تومان | ۱۲ ماهه: ۸۴۰٬۰۰۰ تومان"
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -65,6 +67,9 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_vip_orders_status ON vip_orders(status,created_at);
         CREATE TABLE IF NOT EXISTS request_history(id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id INTEGER NOT NULL,user_id INTEGER NOT NULL,title TEXT NOT NULL,created_at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_request_history_group ON request_history(chat_id,created_at);
+        CREATE TABLE IF NOT EXISTS group_settings(chat_id INTEGER PRIMARY KEY,max_requests INTEGER NOT NULL DEFAULT 3,window_seconds INTEGER NOT NULL DEFAULT 600,updated_by INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS skip_votes(id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id INTEGER NOT NULL,queue_id INTEGER NOT NULL,user_id INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(chat_id,queue_id,user_id));
+        CREATE INDEX IF NOT EXISTS idx_skip_votes_queue ON skip_votes(chat_id,queue_id);
         """)
 
 def setting(key, default=""):
@@ -156,6 +161,8 @@ HELP = (
     "🎚 <b>مدیریت صف گروه</b>\n"
     "• <code>/queue</code> — مشاهده صف\n"
     "• <code>/skip</code> — عبور از درخواست اول (مدیر گروه)\n"
+    "• «رأی‌بعدی» — رأی اعضا برای رد آهنگ اول صف\n"
+    "• «محدودیت ۵» — تنظیم سقف ۵ درخواست در ۱۰ دقیقه (مدیر گروه)\n"
     "• <code>/remove 2</code> — حذف مورد دوم (مدیر گروه)\n"
     "• <code>/clear</code> — پاک‌سازی صف (مدیر گروه)\n\n"
     "⭐ <b>آرشیو و پلی‌لیست شخصی</b>\n"
@@ -189,6 +196,8 @@ FEATURES = (
     "🟢 پروفایل کاربر و آمار درخواست‌های موسیقی\n"
     "🟢 رتبه‌بندی درخواست‌دهندگان گروه در ۳۰ روز اخیر\n"
     "🟢 رد درخواست صف و ارسال فایل بعدی به‌صورت پیام صوتی\n"
+    "🟢 رأی‌گیری گروهی برای رد آهنگ صف\n"
+    "🟢 محدودیت درخواست و ضداسپم قابل تنظیم برای هر گروه\n"
     "🟡 ارسال فایل صوتی در گروه — نیازمند آزمون عملی روی هاست\n"
     "⚙️ پخش زنده ویس‌چت — <b>در حال توسعه</b>\n"
     "⚙️ جست‌وجوی آنلاین موسیقی — <b>در حال توسعه</b>\n"
@@ -349,13 +358,22 @@ async def play_file(update, context):
     audio=audio_of(msg.reply_to_message)
     if not audio: await reply(update,"پیام ریپلای‌شده فایل صوتی معتبر ندارد."); return
     fid,title,dur=audio
+    now=int(time.time())
     with db() as con:
         count=con.execute("SELECT COUNT(*) n FROM queue WHERE chat_id=?",(msg.chat_id,)).fetchone()["n"]
         if count>=MAX_QUEUE: await reply(update,"ظرفیت صف پر شده است."); return
+        cfg=con.execute("SELECT max_requests,window_seconds FROM group_settings WHERE chat_id=?",(msg.chat_id,)).fetchone()
+        user_limit=int(cfg["max_requests"]) if cfg else DEFAULT_GROUP_REQUEST_LIMIT
+        window=int(cfg["window_seconds"]) if cfg else GROUP_REQUEST_WINDOW
+        recent=con.execute("SELECT COUNT(*) n FROM request_history WHERE chat_id=? AND user_id=? AND created_at>=?",
+                           (msg.chat_id,update.effective_user.id,now-window)).fetchone()["n"]
+        if recent>=user_limit:
+            await reply(update,f"⏳ محدودیت درخواست گروه فعال است؛ هر کاربر حداکثر {user_limit} درخواست در {window//60} دقیقه می‌تواند ثبت کند.")
+            return
         cur=con.execute("INSERT INTO queue(chat_id,requester_id,requester_name,file_id,title,duration,created_at) VALUES(?,?,?,?,?,?,?)",
-                        (msg.chat_id,update.effective_user.id,update.effective_user.first_name,fid,title,dur,int(time.time())))
+                        (msg.chat_id,update.effective_user.id,update.effective_user.first_name,fid,title,dur,now))
         con.execute("INSERT INTO request_history(chat_id,user_id,title,created_at) VALUES(?,?,?,?)",
-                    (msg.chat_id,update.effective_user.id,title,int(time.time())))
+                    (msg.chat_id,update.effective_user.id,title,now))
         pos=count+1
     # Bot API can resend an audio file as a message; it cannot stream into a voice chat.
     if pos==1:
@@ -409,6 +427,76 @@ async def remove_queue(update, context, first=False, clear=False):
         await reply(update,f"✅ {n} مورد از صف حذف شد.")
 
 async def skip(update, context): await remove_queue(update,context,first=True)
+async def vote_skip(update, context):
+    chat=update.effective_chat
+    user=update.effective_user
+    if chat.type not in (ChatType.GROUP,ChatType.SUPERGROUP):
+        await reply(update,"این رأی‌گیری فقط داخل گروه فعال است."); return
+    with db() as con:
+        current=con.execute("SELECT id,title FROM queue WHERE chat_id=? ORDER BY id LIMIT 1",(chat.id,)).fetchone()
+        if not current:
+            await reply(update,"🎧 صف خالی است؛ آهنگی برای رأی‌گیری وجود ندارد."); return
+        cur=con.execute("INSERT OR IGNORE INTO skip_votes(chat_id,queue_id,user_id,created_at) VALUES(?,?,?,?)",
+                        (chat.id,current["id"],user.id,int(time.time())))
+        votes=con.execute("SELECT COUNT(*) n FROM skip_votes WHERE chat_id=? AND queue_id=?",
+                          (chat.id,current["id"])).fetchone()["n"]
+    if cur.rowcount==0:
+        await reply(update,"🗳 رأی شما قبلاً برای این آهنگ ثبت شده است."); return
+    try:
+        members=await context.bot.get_chat_member_count(chat.id)
+        threshold=min(5,max(2,(int(members)+9)//10))
+    except Exception:
+        threshold=3
+    if votes<threshold:
+        await reply(update,f"🗳 رأی رد آهنگ ثبت شد: <b>{votes}/{threshold}</b>\nآهنگ: {html.escape(current['title'])}",parse_mode=ParseMode.HTML)
+        return
+    next_track=None
+    advanced=False
+    with db() as con:
+        latest=con.execute("SELECT id FROM queue WHERE chat_id=? ORDER BY id LIMIT 1",(chat.id,)).fetchone()
+        if latest and latest["id"]==current["id"]:
+            con.execute("DELETE FROM queue WHERE id=?",(current["id"],))
+            next_track=con.execute("SELECT file_id,title FROM queue WHERE chat_id=? ORDER BY id LIMIT 1",(chat.id,)).fetchone()
+            con.execute("DELETE FROM skip_votes WHERE chat_id=?",(chat.id,))
+            advanced=True
+    if not advanced:
+        await reply(update,"ℹ️ صف هم‌زمان تغییر کرد؛ رأی‌گیری قبلی بسته شد."); return
+    if next_track:
+        try:
+            await context.bot.send_audio(chat_id=chat.id,audio=next_track["file_id"],caption="🎵 MATIN MUSIC — آهنگ بعدی صف")
+        except Exception:
+            log.exception("Could not send next audio after skip vote")
+            await reply(update,"⚠️ رأی‌ها به حد نصاب رسید و آهنگ قبلی از صف خارج شد؛ ارسال آهنگ بعدی ناموفق بود.")
+            return
+        await reply(update,f"⏭ رأی‌گیری کامل شد؛ آهنگ بعدی ارسال شد: «{html.escape(next_track['title'])}»",parse_mode=ParseMode.HTML)
+    else:
+        await reply(update,"⏭ رأی‌گیری کامل شد؛ آهنگ از صف خارج شد و صف اکنون خالی است.")
+
+async def group_limit(update, context):
+    if update.effective_chat.type not in (ChatType.GROUP,ChatType.SUPERGROUP):
+        await reply(update,"تنظیم محدودیت فقط داخل گروه انجام می‌شود."); return
+    if not await group_admin(update,context):
+        await reply(update,"⛔ فقط مدیر گروه می‌تواند محدودیت درخواست را تغییر دهد."); return
+    if not context.args:
+        with db() as con:
+            cfg=con.execute("SELECT max_requests,window_seconds FROM group_settings WHERE chat_id=?",(update.effective_chat.id,)).fetchone()
+        limit=int(cfg["max_requests"]) if cfg else DEFAULT_GROUP_REQUEST_LIMIT
+        window=int(cfg["window_seconds"]) if cfg else GROUP_REQUEST_WINDOW
+        await reply(update,f"🛡 محدودیت فعلی: هر کاربر حداکثر {limit} درخواست در {window//60} دقیقه.\nبرای تغییر: محدودیت ۵")
+        return
+    try:
+        limit=digits(context.args[0])
+        if not 1<=limit<=10: raise ValueError()
+    except Exception:
+        await reply(update,"عدد محدودیت باید بین ۱ تا ۱۰ باشد. نمونه: محدودیت ۵"); return
+    with db() as con:
+        con.execute("""INSERT INTO group_settings(chat_id,max_requests,window_seconds,updated_by,updated_at)
+            VALUES(?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET max_requests=excluded.max_requests,
+            window_seconds=excluded.window_seconds,updated_by=excluded.updated_by,updated_at=excluded.updated_at""",
+            (update.effective_chat.id,limit,GROUP_REQUEST_WINDOW,update.effective_user.id,int(time.time())))
+    audit(update.effective_user.id,"group_request_limit",update.effective_chat.id,f"limit={limit};window={GROUP_REQUEST_WINDOW}")
+    await reply(update,f"✅ محدودیت ذخیره شد؛ هر کاربر حداکثر {limit} درخواست در ۱۰ دقیقه می‌تواند ثبت کند.")
+
 async def clear(update, context): await remove_queue(update,context,clear=True)
 async def stop_cmd(update, context):
     await reply(update,"ℹ️ در نسخه فعلی، ربات فایل صوتی را به‌صورت پیام عادی ارسال می‌کند و پخش زنده‌ای برای توقف ندارد. برای حذف درخواست‌های بعدی صف از «پاکسازی» استفاده کن.")
@@ -642,7 +730,7 @@ def main():
         (["createplaylist"],create_playlist),(["playlists"],list_playlists),
         (["addtoplaylist"],add_playlist_track),(["playplaylist"],play_playlist),
         (["deleteplaylist"],delete_playlist),(["removefavorite"],remove_favorite),
-        (["leaderboard"],group_leaderboard),
+        (["leaderboard"],group_leaderboard),(["voteskip"],vote_skip),(["grouplimit"],group_limit),
     ]:
         valid_names = [name for name in names if re.fullmatch(r"[a-z0-9_]{1,32}", name)]
         if valid_names:
@@ -661,13 +749,13 @@ def main():
             "ساخت‌پلی‌لیست": create_playlist, "پلی‌لیست‌ها": list_playlists,
             "افزودن‌به‌پلی‌لیست": add_playlist_track, "پخش‌پلی‌لیست": play_playlist,
             "حذف‌پلی‌لیست": delete_playlist, "حذف‌علاقه‌مندی": remove_favorite,
-            "پروفایل": profile, "آمارگروه": group_leaderboard, "تنظیم‌قیمت": prices,
+            "پروفایل": profile, "آمارگروه": group_leaderboard, "تنظیم‌قیمت": prices, "رأی‌بعدی": vote_skip, "محدودیت": group_limit,
         }
         fn = aliases.get(parts[0])
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه)(?:\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
