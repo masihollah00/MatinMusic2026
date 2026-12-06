@@ -145,5 +145,27 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(counts, [1, 1, 1])
 
 
+    def test_playlist_rename_and_track_removal(self):
+        with main.db() as con:
+            con.execute("INSERT INTO playlists(user_id,name,created_at) VALUES(?,?,?)",
+                        (77, "OldMix", 1))
+            playlist_id = con.execute(
+                "SELECT id FROM playlists WHERE user_id=77 AND name='OldMix'").fetchone()["id"]
+            con.executemany(
+                "INSERT INTO playlist_tracks(playlist_id,file_id,title,created_at) VALUES(?,?,?,?)",
+                [(playlist_id, "a1", "First", 1), (playlist_id, "a2", "Second", 2)])
+            con.execute("UPDATE playlists SET name=? WHERE id=?", ("NewMix", playlist_id))
+            second = con.execute(
+                "SELECT id FROM playlist_tracks WHERE playlist_id=? ORDER BY id LIMIT 1 OFFSET 1",
+                (playlist_id,)).fetchone()
+            con.execute("DELETE FROM playlist_tracks WHERE id=?", (second["id"],))
+            names = con.execute("SELECT name FROM playlists WHERE id=?", (playlist_id,)).fetchone()
+            tracks = con.execute(
+                "SELECT title FROM playlist_tracks WHERE playlist_id=? ORDER BY id",
+                (playlist_id,)).fetchall()
+        self.assertEqual(names["name"], "NewMix")
+        self.assertEqual([row["title"] for row in tracks], ["First"])
+
+
 if __name__ == "__main__":
     unittest.main()
