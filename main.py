@@ -362,6 +362,10 @@ async def play_file(update, context):
     with db() as con:
         count=con.execute("SELECT COUNT(*) n FROM queue WHERE chat_id=?",(msg.chat_id,)).fetchone()["n"]
         if count>=MAX_QUEUE: await reply(update,"ظرفیت صف پر شده است."); return
+        duplicate=con.execute("SELECT 1 FROM queue WHERE chat_id=? AND file_id=? LIMIT 1",(msg.chat_id,fid)).fetchone()
+        if duplicate:
+            await reply(update,"🔁 این فایل همین حالا در صف گروه وجود دارد؛ برای جلوگیری از تکرار، دوباره ثبت نشد.")
+            return
         cfg=con.execute("SELECT max_requests,window_seconds FROM group_settings WHERE chat_id=?",(msg.chat_id,)).fetchone()
         user_limit=int(cfg["max_requests"]) if cfg else DEFAULT_GROUP_REQUEST_LIMIT
         window=int(cfg["window_seconds"]) if cfg else GROUP_REQUEST_WINDOW
@@ -400,6 +404,7 @@ async def remove_queue(update, context, first=False, clear=False):
     with db() as con:
         if clear:
             cur=con.execute("DELETE FROM queue WHERE chat_id=?",(chat,)); n=cur.rowcount
+            con.execute("DELETE FROM skip_votes WHERE chat_id=?",(chat,))
         else:
             pos=1
             if not first:
@@ -410,6 +415,7 @@ async def remove_queue(update, context, first=False, clear=False):
             row=con.execute("SELECT id FROM queue WHERE chat_id=? ORDER BY id LIMIT 1 OFFSET ?",(chat,pos-1)).fetchone()
             if not row: await reply(update,"این شماره در صف وجود ندارد."); return
             con.execute("DELETE FROM queue WHERE id=?",(row["id"],)); n=1
+            con.execute("DELETE FROM skip_votes WHERE chat_id=? AND queue_id=?",(chat,row["id"]))
             if first:
                 next_track=con.execute("SELECT file_id,title FROM queue WHERE chat_id=? ORDER BY id LIMIT 1",(chat,)).fetchone()
     if first and next_track:
@@ -432,6 +438,8 @@ async def vote_skip(update, context):
     user=update.effective_user
     if chat.type not in (ChatType.GROUP,ChatType.SUPERGROUP):
         await reply(update,"این رأی‌گیری فقط داخل گروه فعال است."); return
+    if not user or user.is_bot:
+        await reply(update,"فقط اعضای انسانی گروه می‌توانند رأی بدهند."); return
     with db() as con:
         current=con.execute("SELECT id,title FROM queue WHERE chat_id=? ORDER BY id LIMIT 1",(chat.id,)).fetchone()
         if not current:
