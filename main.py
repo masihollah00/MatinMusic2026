@@ -404,7 +404,7 @@ def main():
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|ذخیره|علاقه‌مندی)(?:\\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|ذخیره|علاقه‌مندی)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
