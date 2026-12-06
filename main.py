@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import logging
+from contextlib import contextmanager
 import os
 import re
 import sqlite3
@@ -26,7 +27,8 @@ load_dotenv()
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "data"
 DATA.mkdir(exist_ok=True)
-DB_PATH = Path(os.getenv("DB_PATH", str(DATA / "matinmusic.sqlite3"))).expanduser()
+_db_env = os.getenv("DB_PATH", "").strip()
+DB_PATH = Path(_db_env).expanduser() if _db_env else DATA / "matinmusic.sqlite3"
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = 8551698739
@@ -43,14 +45,32 @@ logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(),
                     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 log = logging.getLogger("matinmusic.token")
 
+@contextmanager
 def db():
-    con = sqlite3.connect(DB_PATH, timeout=20)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA foreign_keys=ON")
-    return con
+    """Open one short-lived SQLite connection and always commit/close it."""
+    con = None
+    try:
+        con = sqlite3.connect(str(DB_PATH), timeout=30, cached_statements=256)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys=ON")
+        con.execute("PRAGMA busy_timeout=30000")
+        yield con
+        con.commit()
+    except Exception:
+        if con is not None:
+            con.rollback()
+        raise
+    finally:
+        if con is not None:
+            con.close()
 
 def init_db():
     with db() as con:
+        try:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA synchronous=NORMAL")
+        except sqlite3.DatabaseError as exc:
+            log.warning("SQLite WAL mode unavailable; using default journal mode: %s", exc)
         con.executescript("""
         CREATE TABLE IF NOT EXISTS users(user_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT, joined_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS groups(chat_id INTEGER PRIMARY KEY, title TEXT, created_at INTEGER NOT NULL);
@@ -761,13 +781,19 @@ async def callback(update, context):
     except Exception: pass
 
 async def error_handler(update, context):
-    log.exception("Update handler error",exc_info=context.error)
+    error = context.error
+    if error is not None:
+        log.error("Update handler error", exc_info=(type(error), error, error.__traceback__))
+    else:
+        log.error("Update handler error without exception details")
 
 def main():
     if not BOT_TOKEN or ":" not in BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN is missing or invalid. Set it in Wispbyte Environment Variables.")
     init_db()
-    app=Application.builder().token(BOT_TOKEN).build()
+    app=(Application.builder().token(BOT_TOKEN)
+         .connect_timeout(20).read_timeout(40).write_timeout(40).pool_timeout(10)
+         .build())
     for names,fn in [
         (["start","menu"],start),(["help","راهنما"],help_cmd),(["vip"],vip_cmd),(["status"],status_cmd),
         (["buy"],buy_cmd),(["grant"],grant_months),(["grantdays"],grant_days),(["شارژ","فعال‌سازی"],grant_days),
@@ -809,8 +835,29 @@ def main():
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
+    with db() as con:
+        check=con.execute("PRAGMA quick_check").fetchone()[0]
+        if check != "ok":
+            raise RuntimeError(f"SQLite integrity check failed: {check}")
+    log.info("Startup checks passed | Python Bot API | database=%s", DB_PATH)
     log.info("Starting token-only MATIN MUSIC VIP Bot API build")
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    app.run_polling(
+        allowed_updates=Update.ALL_TYPES,
+        poll_interval=1.0,
+        timeout=30,
+        bootstrap_retries=3,
+        read_timeout=40,
+        write_timeout=40,
+        connect_timeout=20,
+        pool_timeout=10,
+        drop_pending_updates=False,
+    )
 
 if __name__=="__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        log.info("Shutdown requested by host")
+    except Exception:
+        log.exception("Fatal startup/runtime error; check BOT_TOKEN, host network and writable SQLite storage")
+        raise
