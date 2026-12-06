@@ -653,7 +653,7 @@ def main():
             return
         aliases = {
             "راهنما": help_cmd, "وی‌آی‌پی": vip_cmd, "وضعیت": status_cmd, "اشتراک": vip_cmd, "خرید": buy_cmd, "پنل": start, "منو": start,
-            "شارژ": grant_months, "فعال‌سازی": grant_months, "لغو": revoke,
+            "شارژ": grant_days, "فعال‌سازی": grant_months, "لغو": revoke,
             "افزودن‌مدیر": adminadd, "حذف‌مدیر": adminremove, "آمار": stats,
             "اطلاعیه": announce, "صف": queue_cmd, "بعدی": skip,
             "حذف‌ازصف": remove, "پاکسازی": clear, "توقف": stop_cmd,
