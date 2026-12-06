@@ -17,14 +17,14 @@ The owner Telegram ID is fixed in code as `8551698739`.
 
 - Persian start/help/VIP/status menus and inline navigation
 - SQLite persistence for users, groups, VIP subscriptions, admin list, queues, favourites and audit
-- Owner-only VIP grants by months or custom days, revoke, admin management, stats and price text
+- Owner-only VIP grants by months or custom days, revoke, admin management, stats and editable prices for all five plans
 - Group request queue with request history, group leaderboard for the last 30 days, queue skip that sends the next queued file as a normal audio message, and admin-only remove/clear
 - Personal favourites with add/list/remove actions
 - Personal playlists: free accounts can create up to 3; active VIP accounts up to 20; each playlist stores up to 50 audio files
 - Add audio to a playlist by replying to an audio message; list, send (up to 10 audio messages per request), and delete personal playlists
-- Personal profile with request, favourite, playlist and VIP-day counts
+- Personal profile with request, favourite, playlist and VIP-day counts; group leaderboard for the top requesters in the last 30 days
 - Reply to an audio file with `پخش` in a group: the bot sends the first queued file as a normal group audio message when it has permission
-- VIP order ledger with owner approval/rejection buttons and an owner dashboard for pending orders
+- VIP order ledger with owner approval/rejection buttons and an owner dashboard for pending orders; owner can update all five plan prices with `/setprices 70000 140000 210000 420000 840000`
 - Mini App command search/copy catalogue and priced VIP plans
 - Automated Python compile and regression tests through GitHub Actions
 
