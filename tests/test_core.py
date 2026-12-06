@@ -167,5 +167,18 @@ class CoreTests(unittest.TestCase):
         self.assertEqual([row["title"] for row in tracks], ["First"])
 
 
+    def test_database_connections_close_after_each_context(self):
+        with main.db() as con:
+            self.assertEqual(con.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+            self.assertEqual(con.execute("PRAGMA busy_timeout").fetchone()[0], 30000)
+        with self.assertRaises(main.sqlite3.ProgrammingError):
+            con.execute("SELECT 1")
+
+    def test_database_integrity_check_passes_after_schema_creation(self):
+        with main.db() as con:
+            result = con.execute("PRAGMA quick_check").fetchone()[0]
+        self.assertEqual(result, "ok")
+
+
 if __name__ == "__main__":
     unittest.main()
