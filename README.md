@@ -19,6 +19,8 @@ The owner Telegram ID is fixed in code as `8551698739`.
 - SQLite persistence for users, groups, VIP subscriptions, admin list, queues, favourites and audit
 - Owner-only VIP grants by months or custom days, revoke, admin management, stats and editable prices for all five plans
 - Group request queue with request history, group leaderboard for the last 30 days, queue skip that sends the next queued file as a normal audio message, and admin-only remove/clear
+- Per-group anti-spam request quota (default: 3 requests per user per 10 minutes), configurable by group admins with `محدودیت 5` (1–10); duplicate audio files already in the same queue are rejected
+- Democratic queue skip voting: each human group member can vote once per queue item with `رأی‌بعدی`; a small group-size-based quorum removes the current queue item and sends the next audio message
 - Personal favourites with add/list/remove actions
 - Personal playlists: free accounts can create up to 3; active VIP accounts up to 20; each playlist stores up to 50 audio files
 - Add audio to a playlist by replying to an audio message; list, send (up to 10 audio messages per request), and delete personal playlists
