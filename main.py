@@ -172,6 +172,8 @@ HELP = (
     "• ریپلای فایل + «افزودن‌به‌پلی‌لیست نام» — افزودن فایل\n"
     "• «پلی‌لیست‌ها» — فهرست پلی‌لیست‌ها\n"
     "• «پخش‌پلی‌لیست نام» — ارسال حداکثر ۱۰ فایل به‌صورت پیام صوتی\n"
+    "• «تغییرنام‌پلی‌لیست قدیمی جدید» — تغییر نام پلی‌لیست\n"
+    "• «حذف‌آهنگ‌ازپلی‌لیست نام ۲» — حذف آهنگ دوم از پلی‌لیست\n"
     "• «حذف‌پلی‌لیست نام» — حذف پلی‌لیست\n"
     "• «حذف‌علاقه‌مندی ۱» — حذف مورد اول فهرست\n"
     "• «پروفایل» — آمار حساب\n\n"
@@ -603,6 +605,45 @@ async def play_playlist(update, context):
             await reply(update,"⚠️ ارسال ادامه پلی‌لیست متوقف شد؛ مجوز ارسال فایل یا دسترسی ربات را بررسی کن.")
             break
 
+async def rename_playlist(update, context):
+    args=getattr(context,"args",[]) or []
+    if len(args)<2:
+        await reply(update,"فرمت: تغییرنام‌پلی‌لیست نام‌قدیمی نام‌جدید"); return
+    old_name=args[0].strip()[:40]
+    new_name=" ".join(args[1:]).strip()[:40]
+    if not old_name or not new_name:
+        await reply(update,"نام قدیمی و جدید باید وارد شوند."); return
+    with db() as con:
+        try:
+            cur=con.execute("UPDATE playlists SET name=? WHERE user_id=? AND name=?",
+                            (new_name,update.effective_user.id,old_name))
+        except sqlite3.IntegrityError:
+            await reply(update,"این نام برای یکی دیگر از پلی‌لیست‌های شما استفاده شده است."); return
+    await reply(update,f"✏️ نام پلی‌لیست به «{html.escape(new_name)}» تغییر کرد." if cur.rowcount else "پلی‌لیست قبلی پیدا نشد.",parse_mode=ParseMode.HTML)
+
+async def remove_playlist_track(update, context):
+    args=getattr(context,"args",[]) or []
+    if len(args)<2:
+        await reply(update,"فرمت: حذف‌آهنگ‌ازپلی‌لیست نام‌پلی‌لیست شماره"); return
+    name=args[0].strip()[:40]
+    try: pos=digits(args[1])
+    except Exception: pos=0
+    if pos<1:
+        await reply(update,"شماره آهنگ باید عددی بزرگ‌تر از صفر باشد."); return
+    with db() as con:
+        pl=con.execute("SELECT id FROM playlists WHERE user_id=? AND name=?",
+                       (update.effective_user.id,name)).fetchone()
+        if not pl:
+            await reply(update,"پلی‌لیست پیدا نشد."); return
+        track=con.execute("SELECT id,title FROM playlist_tracks WHERE playlist_id=? ORDER BY id LIMIT 1 OFFSET ?",
+                          (pl["id"],pos-1)).fetchone()
+        if track:
+            con.execute("DELETE FROM playlist_tracks WHERE id=?",(track["id"],))
+    if track:
+        await reply(update,f"🗑 «{html.escape(track['title'])}» از پلی‌لیست «{html.escape(name)}» حذف شد.",parse_mode=ParseMode.HTML)
+    else:
+        await reply(update,"این شماره در پلی‌لیست وجود ندارد.")
+
 async def delete_playlist(update, context):
     name=playlist_name(context)
     if not name:
@@ -756,14 +797,15 @@ def main():
             "ذخیره": save_favorite, "علاقه‌مندی": favorites,
             "ساخت‌پلی‌لیست": create_playlist, "پلی‌لیست‌ها": list_playlists,
             "افزودن‌به‌پلی‌لیست": add_playlist_track, "پخش‌پلی‌لیست": play_playlist,
-            "حذف‌پلی‌لیست": delete_playlist, "حذف‌علاقه‌مندی": remove_favorite,
+            "حذف‌پلی‌لیست": delete_playlist, "تغییرنام‌پلی‌لیست": rename_playlist,
+            "حذف‌آهنگ‌ازپلی‌لیست": remove_playlist_track, "حذف‌علاقه‌مندی": remove_favorite,
             "پروفایل": profile, "آمارگروه": group_leaderboard, "تنظیم‌قیمت": prices, "رأی‌بعدی": vote_skip, "محدودیت": group_limit,
         }
         fn = aliases.get(parts[0])
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت)(?:\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
