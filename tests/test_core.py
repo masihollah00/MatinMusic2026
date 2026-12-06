@@ -101,5 +101,49 @@ class CoreTests(unittest.TestCase):
         self.assertIn("\n", main.format_plan_prices(prices))
 
 
+    def test_group_settings_and_skip_vote_tables_exist(self):
+        with main.db() as con:
+            tables = {row["name"] for row in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertTrue({"group_settings", "skip_votes"}.issubset(tables))
+
+    def test_group_request_limit_is_saved_per_group(self):
+        with main.db() as con:
+            con.execute(
+                "INSERT INTO group_settings(chat_id,max_requests,window_seconds,updated_by,updated_at) VALUES(?,?,?,?,?)",
+                (-100, 5, 600, 1, 100))
+            con.execute(
+                "INSERT INTO group_settings(chat_id,max_requests,window_seconds,updated_by,updated_at) VALUES(?,?,?,?,?)",
+                (-200, 2, 600, 2, 100))
+            limits = [row["max_requests"] for row in con.execute(
+                "SELECT max_requests FROM group_settings ORDER BY chat_id")]
+        self.assertEqual(limits, [5, 2])
+
+    def test_each_member_can_vote_only_once_per_queue_item(self):
+        with main.db() as con:
+            con.execute(
+                "INSERT INTO skip_votes(chat_id,queue_id,user_id,created_at) VALUES(?,?,?,?)",
+                (-100, 77, 11, 100))
+            con.execute(
+                "INSERT OR IGNORE INTO skip_votes(chat_id,queue_id,user_id,created_at) VALUES(?,?,?,?)",
+                (-100, 77, 11, 101))
+            con.execute(
+                "INSERT INTO skip_votes(chat_id,queue_id,user_id,created_at) VALUES(?,?,?,?)",
+                (-100, 77, 22, 102))
+            total = con.execute(
+                "SELECT COUNT(*) n FROM skip_votes WHERE chat_id=? AND queue_id=?",
+                (-100, 77)).fetchone()["n"]
+        self.assertEqual(total, 2)
+
+    def test_skip_votes_are_scoped_to_chat_and_queue(self):
+        with main.db() as con:
+            con.executemany(
+                "INSERT INTO skip_votes(chat_id,queue_id,user_id,created_at) VALUES(?,?,?,?)",
+                [(-100, 77, 11, 100), (-100, 78, 11, 101), (-200, 77, 11, 102)])
+            counts = [row["n"] for row in con.execute(
+                "SELECT COUNT(*) n FROM skip_votes GROUP BY chat_id,queue_id ORDER BY chat_id,queue_id")]
+        self.assertEqual(counts, [1, 1, 1])
+
+
 if __name__ == "__main__":
     unittest.main()
