@@ -31,6 +31,10 @@ DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = 8551698739
 MAX_QUEUE = 30
+MAX_PLAYLISTS_FREE = 3
+MAX_PLAYLISTS_VIP = 20
+MAX_TRACKS_PER_PLAYLIST = 50
+MAX_PLAYLIST_DELIVERY = 10
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://masihollah00.github.io/MatinMusic2026/").strip()
 PRICE_DEFAULT = "۱ ماهه: ۷۰٬۰۰۰ تومان | ۲ ماهه: ۱۴۰٬۰۰۰ تومان | ۳ ماهه: ۲۱۰٬۰۰۰ تومان | ۶ ماهه: ۴۲۰٬۰۰۰ تومان | ۱۲ ماهه: ۸۴۰٬۰۰۰ تومان"
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -71,6 +75,18 @@ def setting(key, default=""):
 def set_setting(key, value):
     with db() as con:
         con.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key,value))
+
+def plan_prices():
+    defaults={1:70000,2:140000,3:210000,6:420000,12:840000}
+    prices={}
+    for months,default in defaults.items():
+        try: prices[months]=max(1000,int(setting(f"plan_price_{months}",str(default))))
+        except (TypeError,ValueError): prices[months]=default
+    return prices
+
+def format_plan_prices(prices=None):
+    prices=prices or plan_prices()
+    return "\\n".join(f"{months} ماهه: {amount:,} تومان" for months,amount in prices.items())
 
 def audit(actor, action, target=None, details=""):
     with db() as con:
@@ -198,19 +214,19 @@ async def vip_cmd(update, context):
     register(update)
     exp=expiry(update.effective_user.id)
     status=f"🟢 اشتراک فعال تا <b>{fmt_date(exp)}</b>" if exp else "⚪ اشتراک فعالی ثبت نشده"
-    prices_text=html.escape(setting("prices",PRICE_DEFAULT))
-    await reply(update, f"💎 <b>باشگاه MATIN MUSIC VIP</b>\n━━━━━━━━━━━━━━━━━━━━\n{status}\n\n<b>پلن‌ها</b>\n۱ ماهه: ۷۰٬۰۰۰ تومان\n۲ ماهه: ۱۴۰٬۰۰۰ تومان\n۳ ماهه: ۲۱۰٬۰۰۰ تومان\n۶ ماهه: ۴۲۰٬۰۰۰ تومان\n۱۲ ماهه: ۸۴۰٬۰۰۰ تومان\n\n<b>تعرفه تنظیم‌شده:</b> {prices_text}\n\nبرای سفارش: <code>/buy 1</code> تا <code>/buy 12</code>\nفعال‌سازی پس از بررسی پرداخت توسط مالک انجام می‌شود.",parse_mode=ParseMode.HTML)
+    prices_text=format_plan_prices()
+    await reply(update, f"💎 <b>باشگاه MATIN MUSIC VIP</b>\n━━━━━━━━━━━━━━━━━━━━\n{status}\n\n<b>پلن‌های قابل سفارش</b>\n{prices_text}\n\nبرای سفارش: <code>/buy 1</code> تا <code>/buy 12</code>\nفعال‌سازی پس از بررسی پرداخت توسط مالک انجام می‌شود.",parse_mode=ParseMode.HTML)
 
 async def status_cmd(update, context):
     exp=expiry(update.effective_user.id)
     await reply(update, f"📈 <b>وضعیت عضویت شما</b>\n{'🟢 اشتراک فعال تا '+fmt_date(exp) if exp else '⚪ در حال حاضر اشتراک فعالی برای حساب شما ثبت نشده است'}",parse_mode=ParseMode.HTML)
 
 async def buy_cmd(update, context):
-    plans={1:70000,2:140000,3:210000,6:420000,12:840000}
+    plans=plan_prices()
     try: months=digits(context.args[0]) if context.args else 0
     except Exception: months=0
     if months not in plans:
-        await reply(update,"💎 <b>پلن‌های قابل سفارش</b>\n۱ ماهه — ۷۰٬۰۰۰ تومان\n۲ ماهه — ۱۴۰٬۰۰۰ تومان\n۳ ماهه — ۲۱۰٬۰۰۰ تومان\n۶ ماهه — ۴۲۰٬۰۰۰ تومان\n۱۲ ماهه — ۸۴۰٬۰۰۰ تومان\n\nنمونه: <code>/buy 1</code>")
+        await reply(update,"💎 <b>پلن‌های قابل سفارش</b>\n"+format_plan_prices(plans)+"\n\nنمونه: <code>/buy 1</code>",parse_mode=ParseMode.HTML)
         return
     u=update.effective_user
     with db() as con:
@@ -288,9 +304,19 @@ async def stats(update, context):
 
 async def prices(update, context):
     if not await owner_guard(update): return
-    value=" ".join(context.args).strip()
-    if not value: await reply(update,"فرمت: /setprices متن قیمت‌ها"); return
-    set_setting("prices",value[:700]); await reply(update,"✅ قیمت‌ها ذخیره شد.")
+    months_list=(1,2,3,6,12)
+    if len(context.args)!=5:
+        await reply(update,"فرمت: /setprices 70000 140000 210000 420000 840000\nترتیب مبالغ: ۱، ۲، ۳، ۶ و ۱۲ ماهه"); return
+    try:
+        values=[digits(x) for x in context.args]
+        if any(value<1000 or value>100000000 for value in values): raise ValueError()
+    except Exception:
+        await reply(update,"⚠️ هر پنج مبلغ باید عددی بین ۱٬۰۰۰ تا ۱۰۰٬۰۰۰٬۰۰۰ تومان باشد."); return
+    for months,amount in zip(months_list,values):
+        set_setting(f"plan_price_{months}",str(amount))
+    audit(update.effective_user.id,"vip_prices_updated",None,",".join(map(str,values)))
+    await reply(update,"✅ تعرفه پنج پلن ذخیره شد. از این پس سفارش‌های جدید با قیمت‌های تازه ثبت می‌شوند؛ سفارش‌های قبلی تغییر نمی‌کنند.")
+
 
 async def announce(update, context):
     if not await owner_guard(update): return
@@ -384,6 +410,8 @@ async def remove_queue(update, context, first=False, clear=False):
 
 async def skip(update, context): await remove_queue(update,context,first=True)
 async def clear(update, context): await remove_queue(update,context,clear=True)
+async def stop_cmd(update, context):
+    await reply(update,"ℹ️ در نسخه فعلی، ربات فایل صوتی را به‌صورت پیام عادی ارسال می‌کند و پخش زنده‌ای برای توقف ندارد. برای حذف درخواست‌های بعدی صف از «پاکسازی» استفاده کن.")
 async def remove(update, context): await remove_queue(update,context)
 
 
@@ -413,7 +441,7 @@ async def create_playlist(update, context):
     uid=update.effective_user.id
     with db() as con:
         count=con.execute("SELECT COUNT(*) n FROM playlists WHERE user_id=?",(uid,)).fetchone()["n"]
-        limit=20 if expiry(uid) else 3
+        limit=MAX_PLAYLISTS_VIP if expiry(uid) else MAX_PLAYLISTS_FREE
         if count>=limit:
             await reply(update,f"ظرفیت پلی‌لیست حساب شما تکمیل است ({limit} مورد)."); return
         try:
@@ -449,7 +477,7 @@ async def add_playlist_track(update, context):
         if not pl:
             await reply(update,"این پلی‌لیست پیدا نشد. ابتدا آن را بساز یا نامش را بررسی کن."); return
         count=con.execute("SELECT COUNT(*) n FROM playlist_tracks WHERE playlist_id=?",(pl["id"],)).fetchone()["n"]
-        if count>=50:
+        if count>=MAX_TRACKS_PER_PLAYLIST:
             await reply(update,"هر پلی‌لیست حداکثر ۵۰ فایل می‌پذیرد."); return
         try:
             con.execute("INSERT INTO playlist_tracks(playlist_id,file_id,title,duration,created_at) VALUES(?,?,?,?,?)",
@@ -513,13 +541,14 @@ async def group_leaderboard(update, context):
         await reply(update,"این گزارش فقط داخل گروه قابل مشاهده است."); return
     since=int(time.time())-30*86400
     with db() as con:
-        rows=con.execute("""SELECT user_id,COUNT(*) total FROM request_history
-            WHERE chat_id=? AND created_at>=? GROUP BY user_id ORDER BY total DESC LIMIT 10""",
+        rows=con.execute("""SELECT h.user_id,COUNT(*) total,MAX(u.first_name) first_name,MAX(u.username) username
+            FROM request_history h LEFT JOIN users u ON u.user_id=h.user_id
+            WHERE h.chat_id=? AND h.created_at>=? GROUP BY h.user_id ORDER BY total DESC LIMIT 10""",
             (update.effective_chat.id,since)).fetchall()
     if not rows:
         await reply(update,"📊 هنوز درخواست ثبت‌شده‌ای برای رتبه‌بندی این گروه وجود ندارد."); return
     lines=["🏆 <b>فعال‌ترین درخواست‌دهندگان موسیقی | ۳۰ روز اخیر</b>"]
-    lines.extend(f"{i}. <code>{row['user_id']}</code> — {row['total']} درخواست" for i,row in enumerate(rows,1))
+    lines.extend(f"{i}. {html.escape('@'+row['username'] if row['username'] else (row['first_name'] or str(row['user_id'])))} — {row['total']} درخواست" for i,row in enumerate(rows,1))
     await reply(update,"\n".join(lines),parse_mode=ParseMode.HTML)
 
 async def callback(update, context):
@@ -581,7 +610,7 @@ async def callback(update, context):
         markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="features": text=FEATURES; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="owner" and owner(uid):
-        text="👑 <b>کنسول مدیریت مالک | MATIN MUSIC</b>\n━━━━━━━━━━━━━━━━━━━━\n💎 <b>مدیریت اشتراک</b>\n<code>/grant USER_ID MONTHS</code> — اعطای اشتراک ماهانه\n<code>/grantdays USER_ID DAYS</code> — اعطای اشتراک روزانه\n<code>/revoke USER_ID</code> — لغو اشتراک\n\n🛡 <b>مدیریت دسترسی مدیران</b>\n<code>/adminadd USER_ID</code> — افزودن مدیر\n<code>/adminremove USER_ID</code> — حذف مدیر\n\n📊 <b>گزارش و تنظیمات</b>\n<code>/stats</code> — آمار سامانه\n<code>/setprices متن</code> — تنظیم متن قیمت‌ها\n<code>/announce متن</code> — ثبت پیام اطلاع‌رسانی در همین گفتگو\n━━━━━━━━━━━━━━━━━━━━\n🔐 دسترسی این بخش فقط برای مالک اصلی فعال است."
+        text="👑 <b>کنسول مدیریت مالک | MATIN MUSIC</b>\n━━━━━━━━━━━━━━━━━━━━\n💎 <b>مدیریت اشتراک</b>\n<code>/grant USER_ID MONTHS</code> — اعطای اشتراک ماهانه\n<code>/grantdays USER_ID DAYS</code> — اعطای اشتراک روزانه\n<code>/revoke USER_ID</code> — لغو اشتراک\n\n🛡 <b>مدیریت دسترسی مدیران</b>\n<code>/adminadd USER_ID</code> — افزودن مدیر\n<code>/adminremove USER_ID</code> — حذف مدیر\n\n📊 <b>گزارش و تنظیمات</b>\n<code>/stats</code> — آمار سامانه\n<code>/setprices 70000 140000 210000 420000 840000</code> — تنظیم پنج تعرفه\n<code>/announce متن</code> — ثبت پیام اطلاع‌رسانی در همین گفتگو\n━━━━━━━━━━━━━━━━━━━━\n🔐 دسترسی این بخش فقط برای مالک اصلی فعال است."
         markup=InlineKeyboardMarkup([[InlineKeyboardButton("🧾 سفارش‌های در انتظار",callback_data="ownerorders")],[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="ownerorders" and owner(uid):
         with db() as con:
@@ -608,7 +637,7 @@ def main():
         (["revoke","لغو"],revoke),(["adminadd","افزودن‌مدیر"],adminadd),(["adminremove","حذف‌مدیر"],adminremove),
         (["stats","آمار"],stats),(["setprices"],prices),(["announce","اطلاعیه"],announce),
         (["queue","صف"],queue_cmd),(["skip","بعدی"],skip),(["remove","حذف‌ازصف"],remove),
-        (["clear","stop","پاکسازی","توقف"],clear),(["favorite","save","ذخیره"],save_favorite),
+        (["clear","پاکسازی"],clear),(["stop"],stop_cmd),(["favorite","save","ذخیره"],save_favorite),
         (["favorites","علاقه‌مندی"],favorites),(["profile"],profile),
         (["createplaylist"],create_playlist),(["playlists"],list_playlists),
         (["addtoplaylist"],add_playlist_track),(["playplaylist"],play_playlist),
@@ -627,18 +656,18 @@ def main():
             "شارژ": grant_months, "فعال‌سازی": grant_months, "لغو": revoke,
             "افزودن‌مدیر": adminadd, "حذف‌مدیر": adminremove, "آمار": stats,
             "اطلاعیه": announce, "صف": queue_cmd, "بعدی": skip,
-            "حذف‌ازصف": remove, "پاکسازی": clear, "توقف": clear,
+            "حذف‌ازصف": remove, "پاکسازی": clear, "توقف": stop_cmd,
             "ذخیره": save_favorite, "علاقه‌مندی": favorites,
             "ساخت‌پلی‌لیست": create_playlist, "پلی‌لیست‌ها": list_playlists,
             "افزودن‌به‌پلی‌لیست": add_playlist_track, "پخش‌پلی‌لیست": play_playlist,
             "حذف‌پلی‌لیست": delete_playlist, "حذف‌علاقه‌مندی": remove_favorite,
-            "پروفایل": profile, "آمارگروه": group_leaderboard,
+            "پروفایل": profile, "آمارگروه": group_leaderboard, "تنظیم‌قیمت": prices,
         }
         fn = aliases.get(parts[0])
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه)(?:\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
