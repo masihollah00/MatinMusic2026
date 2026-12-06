@@ -385,7 +385,26 @@ def main():
         (["clear","stop","پاکسازی","توقف"],clear),(["favorite","save","ذخیره"],save_favorite),
         (["favorites","علاقه‌مندی"],favorites),
     ]:
-        app.add_handler(CommandHandler(names,fn))
+        valid_names = [name for name in names if re.fullmatch(r"[a-z0-9_]{1,32}", name)]
+        if valid_names:
+            app.add_handler(CommandHandler(valid_names,fn))
+    async def persian_router(update, context):
+        parts = (update.effective_message.text or "").strip().split()
+        if not parts:
+            return
+        aliases = {
+            "راهنما": help_cmd, "وی‌آی‌پی": vip_cmd, "وضعیت": status_cmd,
+            "شارژ": grant_months, "فعال‌سازی": grant_months, "لغو": revoke,
+            "افزودن‌مدیر": adminadd, "حذف‌مدیر": adminremove, "آمار": stats,
+            "اطلاعیه": announce, "صف": queue_cmd, "بعدی": skip,
+            "حذف‌ازصف": remove, "پاکسازی": clear, "توقف": clear,
+            "ذخیره": save_favorite, "علاقه‌مندی": favorites,
+        }
+        fn = aliases.get(parts[0])
+        if fn:
+            from types import SimpleNamespace
+            await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
