@@ -59,6 +59,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS vip_orders(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,plan_months INTEGER NOT NULL,amount_toman INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,decided_at INTEGER,decided_by INTEGER);
         CREATE INDEX IF NOT EXISTS idx_vip_orders_status ON vip_orders(status,created_at);
+        CREATE TABLE IF NOT EXISTS request_history(id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id INTEGER NOT NULL,user_id INTEGER NOT NULL,title TEXT NOT NULL,created_at INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_request_history_group ON request_history(chat_id,created_at);
         """)
 
 def setting(key, default=""):
@@ -183,32 +185,32 @@ async def vip_cmd(update, context):
     exp=expiry(update.effective_user.id)
     status=f"🟢 اشتراک فعال تا <b>{fmt_date(exp)}</b>" if exp else "⚪ اشتراک فعالی ثبت نشده"
     prices_text=html.escape(setting("prices",PRICE_DEFAULT))
-    await reply(update, f"💎 <b>باشگاه MATIN MUSIC VIP</b>\\n━━━━━━━━━━━━━━━━━━━━\\n{status}\\n\\n<b>پلن‌ها</b>\\n۱ ماهه: ۷۰٬۰۰۰ تومان\\n۲ ماهه: ۱۴۰٬۰۰۰ تومان\\n۳ ماهه: ۲۱۰٬۰۰۰ تومان\\n۶ ماهه: ۴۲۰٬۰۰۰ تومان\\n۱۲ ماهه: ۸۴۰٬۰۰۰ تومان\\n\\n<b>تعرفه تنظیم‌شده:</b> {prices_text}\\n\\nبرای سفارش: <code>/buy 1</code> تا <code>/buy 12</code>\\nفعال‌سازی پس از بررسی پرداخت توسط مالک انجام می‌شود.",parse_mode=ParseMode.HTML)
+    await reply(update, f"💎 <b>باشگاه MATIN MUSIC VIP</b>\n━━━━━━━━━━━━━━━━━━━━\n{status}\n\n<b>پلن‌ها</b>\n۱ ماهه: ۷۰٬۰۰۰ تومان\n۲ ماهه: ۱۴۰٬۰۰۰ تومان\n۳ ماهه: ۲۱۰٬۰۰۰ تومان\n۶ ماهه: ۴۲۰٬۰۰۰ تومان\n۱۲ ماهه: ۸۴۰٬۰۰۰ تومان\n\n<b>تعرفه تنظیم‌شده:</b> {prices_text}\n\nبرای سفارش: <code>/buy 1</code> تا <code>/buy 12</code>\nفعال‌سازی پس از بررسی پرداخت توسط مالک انجام می‌شود.",parse_mode=ParseMode.HTML)
 
 async def status_cmd(update, context):
     exp=expiry(update.effective_user.id)
-    await reply(update, f"📈 <b>وضعیت عضویت شما</b>\\n{'🟢 اشتراک فعال تا '+fmt_date(exp) if exp else '⚪ در حال حاضر اشتراک فعالی برای حساب شما ثبت نشده است'}",parse_mode=ParseMode.HTML)
+    await reply(update, f"📈 <b>وضعیت عضویت شما</b>\n{'🟢 اشتراک فعال تا '+fmt_date(exp) if exp else '⚪ در حال حاضر اشتراک فعالی برای حساب شما ثبت نشده است'}",parse_mode=ParseMode.HTML)
 
 async def buy_cmd(update, context):
     plans={1:70000,2:140000,3:210000,6:420000,12:840000}
     try: months=digits(context.args[0]) if context.args else 0
     except Exception: months=0
     if months not in plans:
-        await reply(update,"💎 <b>پلن‌های قابل سفارش</b>\\n۱ ماهه — ۷۰٬۰۰۰ تومان\\n۲ ماهه — ۱۴۰٬۰۰۰ تومان\\n۳ ماهه — ۲۱۰٬۰۰۰ تومان\\n۶ ماهه — ۴۲۰٬۰۰۰ تومان\\n۱۲ ماهه — ۸۴۰٬۰۰۰ تومان\\n\\nنمونه: <code>/buy 1</code>")
+        await reply(update,"💎 <b>پلن‌های قابل سفارش</b>\n۱ ماهه — ۷۰٬۰۰۰ تومان\n۲ ماهه — ۱۴۰٬۰۰۰ تومان\n۳ ماهه — ۲۱۰٬۰۰۰ تومان\n۶ ماهه — ۴۲۰٬۰۰۰ تومان\n۱۲ ماهه — ۸۴۰٬۰۰۰ تومان\n\nنمونه: <code>/buy 1</code>")
         return
     u=update.effective_user
     with db() as con:
         cur=con.execute("INSERT INTO vip_orders(user_id,plan_months,amount_toman,status,created_at) VALUES(?,?,?,'pending',?)",(u.id,months,plans[months],int(time.time())))
         order_id=cur.lastrowid
     uname="@"+u.username if u.username else "بدون نام کاربری"
-    body=f"🧾 <b>سفارش جدید MATIN VIP</b>\\nسفارش: <code>#{order_id}</code>\\nکاربر: {html.escape(u.first_name or '')} ({html.escape(uname)})\\nشناسه: <code>{u.id}</code>\\nپلن: <b>{months} ماهه</b>\\nمبلغ: <b>{plans[months]:,} تومان</b>\\n\\nپس از بررسی پرداخت، سفارش را تأیید کن."
+    body=f"🧾 <b>سفارش جدید MATIN VIP</b>\nسفارش: <code>#{order_id}</code>\nکاربر: {html.escape(u.first_name or '')} ({html.escape(uname)})\nشناسه: <code>{u.id}</code>\nپلن: <b>{months} ماهه</b>\nمبلغ: <b>{plans[months]:,} تومان</b>\n\nپس از بررسی پرداخت، سفارش را تأیید کن."
     kb=InlineKeyboardMarkup([[InlineKeyboardButton("✅ تأیید پرداخت و فعال‌سازی",callback_data=f"vipapprove:{order_id}"),InlineKeyboardButton("❌ رد سفارش",callback_data=f"vipreject:{order_id}")]])
     try: await context.bot.send_message(chat_id=OWNER_ID,text=body,parse_mode=ParseMode.HTML,reply_markup=kb)
     except Exception:
         with db() as con: con.execute("UPDATE vip_orders SET status='owner_unreachable' WHERE id=?",(order_id,))
         await reply(update,"⚠️ سفارش ثبت شد اما اعلان به مالک نرسید. از پشتیبانی پیگیری کن: https://t.me/fyckiyr")
         return
-    await reply(update,f"✅ <b>سفارش ثبت شد.</b>\\nشماره: <code>#{order_id}</code>\\nپلن: <b>{months} ماهه</b>\\nمبلغ: <b>{plans[months]:,} تومان</b>\\n\\nدرخواست برای مالک ارسال شد. پس از پرداخت و تأیید، اشتراک خودکار فعال می‌شود.\\nپشتیبانی: https://t.me/fyckiyr",parse_mode=ParseMode.HTML)
+    await reply(update,f"✅ <b>سفارش ثبت شد.</b>\nشماره: <code>#{order_id}</code>\nپلن: <b>{months} ماهه</b>\nمبلغ: <b>{plans[months]:,} تومان</b>\n\nدرخواست برای مالک ارسال شد. پس از پرداخت و تأیید، اشتراک خودکار فعال می‌شود.\nپشتیبانی: https://t.me/fyckiyr",parse_mode=ParseMode.HTML)
 
 async def owner_guard(update):
     if not owner(update.effective_user.id):
@@ -312,6 +314,8 @@ async def play_file(update, context):
         if count>=MAX_QUEUE: await reply(update,"ظرفیت صف پر شده است."); return
         cur=con.execute("INSERT INTO queue(chat_id,requester_id,requester_name,file_id,title,duration,created_at) VALUES(?,?,?,?,?,?,?)",
                         (msg.chat_id,update.effective_user.id,update.effective_user.first_name,fid,title,dur,int(time.time())))
+        con.execute("INSERT INTO request_history(chat_id,user_id,title,created_at) VALUES(?,?,?,?)",
+                    (msg.chat_id,update.effective_user.id,title,int(time.time())))
         pos=count+1
     # Bot API can resend an audio file as a message; it cannot stream into a voice chat.
     if pos==1:
@@ -331,8 +335,10 @@ async def queue_cmd(update, context):
     await reply(update,"\n".join(lines),parse_mode=ParseMode.HTML)
 
 async def remove_queue(update, context, first=False, clear=False):
-    if not await group_admin(update,context): await reply(update,"⛔ فقط مدیر گروه می‌تواند این کار را انجام دهد."); return
+    if not await group_admin(update,context):
+        await reply(update,"⛔ فقط مدیر گروه می‌تواند این کار را انجام دهد."); return
     chat=update.effective_chat.id
+    next_track=None
     with db() as con:
         if clear:
             cur=con.execute("DELETE FROM queue WHERE chat_id=?",(chat,)); n=cur.rowcount
@@ -342,14 +348,30 @@ async def remove_queue(update, context, first=False, clear=False):
                 if not context.args: await reply(update,"فرمت: /remove 2"); return
                 try: pos=digits(context.args[0])
                 except Exception: await reply(update,"شماره نامعتبر است."); return
+                if pos<1: await reply(update,"شماره باید بزرگ‌تر از صفر باشد."); return
             row=con.execute("SELECT id FROM queue WHERE chat_id=? ORDER BY id LIMIT 1 OFFSET ?",(chat,pos-1)).fetchone()
             if not row: await reply(update,"این شماره در صف وجود ندارد."); return
             con.execute("DELETE FROM queue WHERE id=?",(row["id"],)); n=1
-    await reply(update,f"✅ {n} مورد از صف حذف شد. پخش زنده ویس‌چت در حال توسعه است.")
+            if first:
+                next_track=con.execute("SELECT file_id,title FROM queue WHERE chat_id=? ORDER BY id LIMIT 1",(chat,)).fetchone()
+    if first and next_track:
+        try:
+            await context.bot.send_audio(chat_id=chat,audio=next_track["file_id"],caption="🎵 MATIN MUSIC — درخواست بعدی صف")
+        except Exception:
+            log.exception("Could not send next queued audio")
+            await reply(update,"⚠️ مورد قبلی از صف حذف شد، اما ارسال فایل بعدی ناموفق بود. دسترسی ارسال فایل ربات را بررسی کن.")
+            return
+    if first and next_track:
+        await reply(update,f"⏭ درخواست قبلی رد شد؛ «{html.escape(next_track['title'])}» به‌عنوان مورد بعدی ارسال شد.",parse_mode=ParseMode.HTML)
+    elif clear:
+        await reply(update,f"🧹 صف پاک شد؛ {n} درخواست حذف شد. این کار پیام صوتی ارسال‌شده را از گروه حذف نمی‌کند.")
+    else:
+        await reply(update,f"✅ {n} مورد از صف حذف شد.")
 
 async def skip(update, context): await remove_queue(update,context,first=True)
 async def clear(update, context): await remove_queue(update,context,clear=True)
 async def remove(update, context): await remove_queue(update,context)
+
 
 async def save_favorite(update, context):
     msg=update.effective_message
@@ -367,18 +389,140 @@ async def favorites(update, context):
     if not rows: await reply(update,"⭐ فهرست علاقه‌مندی‌ها خالی است."); return
     await reply(update,"⭐ علاقه‌مندی‌ها\n"+"\n".join(f"{i}. {html.escape(r['title'])}" for i,r in enumerate(rows,1)),parse_mode=ParseMode.HTML)
 
+def playlist_name(context):
+    return " ".join(getattr(context,"args",[]) or []).strip()[:40]
+
+async def create_playlist(update, context):
+    name=playlist_name(context)
+    if not name:
+        await reply(update,"فرمت: ساخت‌پلی‌لیست نام پلی‌لیست"); return
+    uid=update.effective_user.id
+    with db() as con:
+        count=con.execute("SELECT COUNT(*) n FROM playlists WHERE user_id=?",(uid,)).fetchone()["n"]
+        limit=20 if expiry(uid) else 3
+        if count>=limit:
+            await reply(update,f"ظرفیت پلی‌لیست حساب شما تکمیل است ({limit} مورد)."); return
+        try:
+            con.execute("INSERT INTO playlists(user_id,name,created_at) VALUES(?,?,?)",(uid,name,int(time.time())))
+        except sqlite3.IntegrityError:
+            await reply(update,"این نام قبلاً برای پلی‌لیست شما ثبت شده است."); return
+    await reply(update,f"✅ پلی‌لیست «{html.escape(name)}» ساخته شد.",parse_mode=ParseMode.HTML)
+
+async def list_playlists(update, context):
+    uid=update.effective_user.id
+    with db() as con:
+        rows=con.execute("""SELECT p.id,p.name,COUNT(t.id) tracks FROM playlists p
+            LEFT JOIN playlist_tracks t ON t.playlist_id=p.id
+            WHERE p.user_id=? GROUP BY p.id ORDER BY p.created_at DESC""",(uid,)).fetchall()
+    if not rows:
+        await reply(update,"🎼 هنوز پلی‌لیستی نساخته‌ای. برای شروع بنویس: ساخت‌پلی‌لیست نام"); return
+    lines=["🎼 <b>کتابخانه پلی‌لیست‌های تو</b>"]
+    lines.extend(f"{i}. <b>{html.escape(x['name'])}</b> — {x['tracks']} فایل" for i,x in enumerate(rows,1))
+    lines.append("\nبرای افزودن فایل: روی صوت ریپلای کن و «افزودن‌به‌پلی‌لیست نام» را بفرست.")
+    await reply(update,"\n".join(lines),parse_mode=ParseMode.HTML)
+
+async def add_playlist_track(update, context):
+    name=playlist_name(context)
+    msg=update.effective_message
+    if not name or not msg.reply_to_message:
+        await reply(update,"روی فایل صوتی ریپلای کن و بنویس: افزودن‌به‌پلی‌لیست نام"); return
+    audio=audio_of(msg.reply_to_message)
+    if not audio:
+        await reply(update,"پیام ریپلای‌شده فایل صوتی معتبر ندارد."); return
+    fid,title,dur=audio
+    with db() as con:
+        pl=con.execute("SELECT id FROM playlists WHERE user_id=? AND name=?",(update.effective_user.id,name)).fetchone()
+        if not pl:
+            await reply(update,"این پلی‌لیست پیدا نشد. ابتدا آن را بساز یا نامش را بررسی کن."); return
+        count=con.execute("SELECT COUNT(*) n FROM playlist_tracks WHERE playlist_id=?",(pl["id"],)).fetchone()["n"]
+        if count>=50:
+            await reply(update,"هر پلی‌لیست حداکثر ۵۰ فایل می‌پذیرد."); return
+        try:
+            con.execute("INSERT INTO playlist_tracks(playlist_id,file_id,title,duration,created_at) VALUES(?,?,?,?,?)",
+                (pl["id"],fid,title,dur,int(time.time())))
+        except sqlite3.IntegrityError:
+            await reply(update,"این فایل از قبل در پلی‌لیست وجود دارد."); return
+    await reply(update,f"➕ «{html.escape(title)}» به پلی‌لیست «{html.escape(name)}» اضافه شد.",parse_mode=ParseMode.HTML)
+
+async def play_playlist(update, context):
+    name=playlist_name(context)
+    if not name:
+        await reply(update,"فرمت: پخش‌پلی‌لیست نام پلی‌لیست"); return
+    with db() as con:
+        pl=con.execute("SELECT id FROM playlists WHERE user_id=? AND name=?",(update.effective_user.id,name)).fetchone()
+        if not pl:
+            await reply(update,"پلی‌لیست موردنظر پیدا نشد."); return
+        tracks=con.execute("SELECT file_id,title FROM playlist_tracks WHERE playlist_id=? ORDER BY id LIMIT 10",(pl["id"],)).fetchall()
+    if not tracks:
+        await reply(update,"این پلی‌لیست هنوز فایلی ندارد."); return
+    await reply(update,f"🎼 ارسال {len(tracks)} فایل اول پلی‌لیست «{html.escape(name)}» آغاز شد. این ارسال پیام صوتی است، نه پخش زنده ویس‌چت.",parse_mode=ParseMode.HTML)
+    for track in tracks:
+        try:
+            await context.bot.send_audio(chat_id=update.effective_chat.id,audio=track["file_id"],
+                caption=f"🎵 {html.escape(track['title'])}",parse_mode=ParseMode.HTML)
+        except Exception:
+            log.exception("Playlist delivery failed")
+            await reply(update,"⚠️ ارسال ادامه پلی‌لیست متوقف شد؛ مجوز ارسال فایل یا دسترسی ربات را بررسی کن.")
+            break
+
+async def delete_playlist(update, context):
+    name=playlist_name(context)
+    if not name:
+        await reply(update,"فرمت: حذف‌پلی‌لیست نام پلی‌لیست"); return
+    with db() as con:
+        cur=con.execute("DELETE FROM playlists WHERE user_id=? AND name=?",(update.effective_user.id,name))
+    await reply(update,"🗑 پلی‌لیست و فایل‌های داخل آن حذف شد." if cur.rowcount else "پلی‌لیست پیدا نشد.")
+
+async def remove_favorite(update, context):
+    try: pos=digits(context.args[0]) if context.args else 0
+    except Exception: pos=0
+    if pos<1:
+        await reply(update,"فرمت: حذف‌علاقه‌مندی شماره؛ ابتدا «علاقه‌مندی» را ببین."); return
+    with db() as con:
+        row=con.execute("SELECT id FROM favorites WHERE user_id=? ORDER BY id DESC LIMIT 1 OFFSET=?",
+                        (update.effective_user.id,pos-1)).fetchone()
+        if row: con.execute("DELETE FROM favorites WHERE id=?",(row["id"],))
+    await reply(update,"🗑 مورد انتخاب‌شده حذف شد." if row else "این شماره در علاقه‌مندی‌ها وجود ندارد.")
+
+async def profile(update, context):
+    uid=update.effective_user.id
+    with db() as con:
+        fav=con.execute("SELECT COUNT(*) n FROM favorites WHERE user_id=?",(uid,)).fetchone()["n"]
+        pls=con.execute("SELECT COUNT(*) n FROM playlists WHERE user_id=?",(uid,)).fetchone()["n"]
+        req=con.execute("SELECT COUNT(*) n FROM request_history WHERE user_id=?",(uid,)).fetchone()["n"]
+    exp=expiry(uid)
+    remaining=max(0,(exp-int(time.time())+86399)//86400) if exp else 0
+    await reply(update,f"👤 <b>پروفایل MATIN MUSIC</b>\n━━━━━━━━━━━━━━━━\nنام: {html.escape(update.effective_user.first_name or 'کاربر')}\nدرخواست‌های ثبت‌شده: <b>{req}</b>\nعلاقه‌مندی‌ها: <b>{fav}</b>\nپلی‌لیست‌ها: <b>{pls}</b>\nوضعیت VIP: <b>{'فعال' if exp else 'غیرفعال'}</b>\nروزهای باقی‌مانده: <b>{remaining}</b>",parse_mode=ParseMode.HTML)
+
+async def group_leaderboard(update, context):
+    if update.effective_chat.type not in (ChatType.GROUP,ChatType.SUPERGROUP):
+        await reply(update,"این گزارش فقط داخل گروه قابل مشاهده است."); return
+    since=int(time.time())-30*86400
+    with db() as con:
+        rows=con.execute("""SELECT user_id,COUNT(*) total FROM request_history
+            WHERE chat_id=? AND created_at>=? GROUP BY user_id ORDER BY total DESC LIMIT 10""",
+            (update.effective_chat.id,since)).fetchall()
+    if not rows:
+        await reply(update,"📊 هنوز درخواست ثبت‌شده‌ای برای رتبه‌بندی این گروه وجود ندارد."); return
+    lines=["🏆 <b>فعال‌ترین درخواست‌دهندگان موسیقی | ۳۰ روز اخیر</b>"]
+    lines.extend(f"{i}. <code>{row['user_id']}</code> — {row['total']} درخواست" for i,row in enumerate(rows,1))
+    await reply(update,"\n".join(lines),parse_mode=ParseMode.HTML)
+
 async def callback(update, context):
-    q=update.callback_query; await q.answer()
+    q=update.callback_query
     uid=q.from_user.id; key=q.data
     if key.startswith("vipapprove:") or key.startswith("vipreject:"):
         if not owner(uid):
             await q.answer("فقط مالک می‌تواند سفارش را بررسی کند.",show_alert=True); return
+        await q.answer()
         try: oid=int(key.split(":",1)[1])
         except Exception: return
         with db() as con:
             order=con.execute("SELECT * FROM vip_orders WHERE id=?",(oid,)).fetchone()
             if not order or order["status"]!="pending":
-                await q.answer("این سفارش قبلاً بررسی شده است.",show_alert=True); return
+                await q.edit_message_reply_markup(reply_markup=None)
+                await context.bot.send_message(chat_id=uid,text="ℹ️ این سفارش قبلاً بررسی شده یا وجود ندارد.")
+                return
             target=int(order["user_id"])
             if key.startswith("vipapprove:"):
                 now=int(time.time()); months=int(order["plan_months"])
@@ -400,6 +544,7 @@ async def callback(update, context):
             except Exception: pass
             await q.edit_message_text(f"❌ سفارش #{oid} رد شد.")
         return
+    await q.answer()
     if key=="home": text=WELCOME; markup=main_keyboard(uid)
     elif key=="help": text=HELP; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="vip":
@@ -429,7 +574,11 @@ def main():
         (["stats","آمار"],stats),(["setprices"],prices),(["announce","اطلاعیه"],announce),
         (["queue","صف"],queue_cmd),(["skip","بعدی"],skip),(["remove","حذف‌ازصف"],remove),
         (["clear","stop","پاکسازی","توقف"],clear),(["favorite","save","ذخیره"],save_favorite),
-        (["favorites","علاقه‌مندی"],favorites),
+        (["favorites","علاقه‌مندی"],favorites),(["profile"],profile),
+        (["createplaylist"],create_playlist),(["playlists"],list_playlists),
+        (["addtoplaylist"],add_playlist_track),(["playplaylist"],play_playlist),
+        (["deleteplaylist"],delete_playlist),(["removefavorite"],remove_favorite),
+        (["leaderboard"],group_leaderboard),
     ]:
         valid_names = [name for name in names if re.fullmatch(r"[a-z0-9_]{1,32}", name)]
         if valid_names:
@@ -445,12 +594,16 @@ def main():
             "اطلاعیه": announce, "صف": queue_cmd, "بعدی": skip,
             "حذف‌ازصف": remove, "پاکسازی": clear, "توقف": clear,
             "ذخیره": save_favorite, "علاقه‌مندی": favorites,
+            "ساخت‌پلی‌لیست": create_playlist, "پلی‌لیست‌ها": list_playlists,
+            "افزودن‌به‌پلی‌لیست": add_playlist_track, "پخش‌پلی‌لیست": play_playlist,
+            "حذف‌پلی‌لیست": delete_playlist, "حذف‌علاقه‌مندی": remove_favorite,
+            "پروفایل": profile, "آمارگروه": group_leaderboard,
         }
         fn = aliases.get(parts[0])
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|ذخیره|علاقه‌مندی)(?:\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
