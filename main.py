@@ -114,6 +114,7 @@ def main_keyboard(uid):
     rows += [
         [InlineKeyboardButton("🎧 راهنمای موسیقی",callback_data="help"),InlineKeyboardButton("💎 عضویت VIP",callback_data="vip")],
         [InlineKeyboardButton("📈 وضعیت حساب",callback_data="status"),InlineKeyboardButton("🌟 قابلیت‌ها",callback_data="features")],
+        [InlineKeyboardButton("👤 پروفایل من",callback_data="profile"),InlineKeyboardButton("🎼 پلی‌لیست‌های من",callback_data="playlists")],
     ]
     if owner(uid): rows.append([InlineKeyboardButton("👑 پنل مالک",callback_data="owner")])
     return InlineKeyboardMarkup(rows)
@@ -141,9 +142,16 @@ HELP = (
     "• <code>/skip</code> — عبور از درخواست اول (مدیر گروه)\n"
     "• <code>/remove 2</code> — حذف مورد دوم (مدیر گروه)\n"
     "• <code>/clear</code> — پاک‌سازی صف (مدیر گروه)\n\n"
-    "⭐ <b>آرشیو شخصی</b>\n"
+    "⭐ <b>آرشیو و پلی‌لیست شخصی</b>\n"
     "• ریپلای فایل + «ذخیره» — افزودن به علاقه‌مندی‌ها\n"
-    "• <code>/favorites</code> — مشاهده موارد ذخیره‌شده\n\n"
+    "• <code>/favorites</code> — مشاهده موارد ذخیره‌شده\n"
+    "• «ساخت‌پلی‌لیست نام» — ساخت پلی‌لیست (۳ عدد رایگان، ۲۰ عدد VIP)\n"
+    "• ریپلای فایل + «افزودن‌به‌پلی‌لیست نام» — افزودن فایل\n"
+    "• «پلی‌لیست‌ها» — فهرست پلی‌لیست‌ها\n"
+    "• «پخش‌پلی‌لیست نام» — ارسال حداکثر ۱۰ فایل به‌صورت پیام صوتی\n"
+    "• «حذف‌پلی‌لیست نام» — حذف پلی‌لیست\n"
+    "• «حذف‌علاقه‌مندی ۱» — حذف مورد اول فهرست\n"
+    "• «پروفایل» — آمار حساب\n\n"
     "💎 <b>حساب و عضویت</b>\n"
     "• <code>/vip</code> — مشاهده پلن‌ها و شرایط\n"
     "• <code>/status</code> — بررسی وضعیت اشتراک\n"
@@ -158,7 +166,11 @@ FEATURES = (
     "🟢 ثبت کاربران و گروه‌ها در پایگاه داده\n"
     "🟢 پنل مالک و مدیریت دسترسی‌ها\n"
     "🟢 ثبت و مدیریت صف درخواست‌ها\n"
-    "🟢 آرشیو علاقه‌مندی‌های کاربران\n"
+    "🟢 آرشیو علاقه‌مندی‌ها و حذف موردی\n"
+    "🟢 ساخت، مدیریت و ارسال پلی‌لیست شخصی (۳ رایگان / ۲۰ VIP)\n"
+    "🟢 پروفایل کاربر و آمار درخواست‌های موسیقی\n"
+    "🟢 رتبه‌بندی درخواست‌دهندگان گروه در ۳۰ روز اخیر\n"
+    "🟢 رد درخواست صف و ارسال فایل بعدی به‌صورت پیام صوتی\n"
     "🟡 ارسال فایل صوتی در گروه — نیازمند آزمون عملی روی هاست\n"
     "⚙️ پخش زنده ویس‌چت — <b>در حال توسعه</b>\n"
     "⚙️ جست‌وجوی آنلاین موسیقی — <b>در حال توسعه</b>\n"
@@ -551,10 +563,31 @@ async def callback(update, context):
         exp=expiry(uid); text=f"💎 وضعیت عضویت: {'فعال تا '+fmt_date(exp) if exp else 'غیرفعال'}\nپلن‌ها: /buy 2، /buy 3، /buy 6، /buy 12"; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="status":
         exp=expiry(uid); text=f"📈 وضعیت حساب: {'فعال تا '+fmt_date(exp) if exp else 'بدون اشتراک فعال'}"; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
+    elif key=="profile":
+        with db() as con:
+            fav=con.execute("SELECT COUNT(*) n FROM favorites WHERE user_id=?",(uid,)).fetchone()["n"]
+            pls=con.execute("SELECT COUNT(*) n FROM playlists WHERE user_id=?",(uid,)).fetchone()["n"]
+            req=con.execute("SELECT COUNT(*) n FROM request_history WHERE user_id=?",(uid,)).fetchone()["n"]
+        exp=expiry(uid); remaining=max(0,(exp-int(time.time())+86399)//86400) if exp else 0
+        text=f"👤 <b>پروفایل MATIN MUSIC</b>\nدرخواست‌ها: {req}\nعلاقه‌مندی‌ها: {fav}\nپلی‌لیست‌ها: {pls}\nVIP: {'فعال' if exp else 'غیرفعال'}\nروزهای باقی‌مانده: {remaining}"
+        markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
+    elif key=="playlists":
+        with db() as con:
+            rows=con.execute("""SELECT p.name,COUNT(t.id) tracks FROM playlists p LEFT JOIN playlist_tracks t ON t.playlist_id=p.id
+                WHERE p.user_id=? GROUP BY p.id ORDER BY p.created_at DESC LIMIT 15""",(uid,)).fetchall()
+        text="🎼 <b>پلی‌لیست‌های من</b>\n"+"\n".join(f"• {html.escape(x['name'])} — {x['tracks']} فایل" for x in rows) if rows else "🎼 هنوز پلی‌لیستی نساخته‌ای.\nبرای ساخت: ساخت‌پلی‌لیست نام"
+        markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="features": text=FEATURES; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="owner" and owner(uid):
         text="👑 <b>کنسول مدیریت مالک | MATIN MUSIC</b>\n━━━━━━━━━━━━━━━━━━━━\n💎 <b>مدیریت اشتراک</b>\n<code>/grant USER_ID MONTHS</code> — اعطای اشتراک ماهانه\n<code>/grantdays USER_ID DAYS</code> — اعطای اشتراک روزانه\n<code>/revoke USER_ID</code> — لغو اشتراک\n\n🛡 <b>مدیریت دسترسی مدیران</b>\n<code>/adminadd USER_ID</code> — افزودن مدیر\n<code>/adminremove USER_ID</code> — حذف مدیر\n\n📊 <b>گزارش و تنظیمات</b>\n<code>/stats</code> — آمار سامانه\n<code>/setprices متن</code> — تنظیم متن قیمت‌ها\n<code>/announce متن</code> — ثبت پیام اطلاع‌رسانی در همین گفتگو\n━━━━━━━━━━━━━━━━━━━━\n🔐 دسترسی این بخش فقط برای مالک اصلی فعال است."
-        markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
+        markup=InlineKeyboardMarkup([[InlineKeyboardButton("🧾 سفارش‌های در انتظار",callback_data="ownerorders")],[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
+    elif key=="ownerorders" and owner(uid):
+        with db() as con:
+            orders=con.execute("SELECT id,user_id,plan_months,amount_toman FROM vip_orders WHERE status='pending' ORDER BY created_at DESC LIMIT 10").fetchall()
+        text="🧾 <b>سفارش‌های در انتظار بررسی</b>\n"+("\n".join(f"#{x['id']} • کاربر {x['user_id']} • {x['plan_months']} ماه • {x['amount_toman']:,} تومان" for x in orders) if orders else "سفارش بازی وجود ندارد.")
+        rows=[[InlineKeyboardButton(f"✅ تأیید #{x['id']}",callback_data=f"vipapprove:{x['id']}"),InlineKeyboardButton(f"❌ رد #{x['id']}",callback_data=f"vipreject:{x['id']}")] for x in orders]
+        rows.append([InlineKeyboardButton("🏠 بازگشت",callback_data="home")])
+        markup=InlineKeyboardMarkup(rows)
     else: text="⛔ این بخش در دسترس نیست."; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     try: await q.edit_message_text(text,parse_mode=ParseMode.HTML,reply_markup=markup)
     except Exception: pass
