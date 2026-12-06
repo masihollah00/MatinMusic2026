@@ -18,17 +18,22 @@ The owner Telegram ID is fixed in code as `8551698739`.
 - Persian start/help/VIP/status menus and inline navigation
 - SQLite persistence for users, groups, VIP subscriptions, admin list, queues, favourites and audit
 - Owner-only VIP grants by months or custom days, revoke, admin management, stats and price text
-- Group request queue, queue display, skip/remove/clear
-- Save and list favourite audio files
-- Reply to an audio file with `پخش` in a group: the bot re-sends the audio as a normal group message when it has permission
-- Mini App launch button
+- Group request queue with request history, group leaderboard for the last 30 days, queue skip that sends the next queued file as a normal audio message, and admin-only remove/clear
+- Personal favourites with add/list/remove actions
+- Personal playlists: free accounts can create up to 3; active VIP accounts up to 20; each playlist stores up to 50 audio files
+- Add audio to a playlist by replying to an audio message; list, send (up to 10 audio messages per request), and delete personal playlists
+- Personal profile with request, favourite, playlist and VIP-day counts
+- Reply to an audio file with `پخش` in a group: the bot sends the first queued file as a normal group audio message when it has permission
+- VIP order ledger with owner approval/rejection buttons and an owner dashboard for pending orders
+- Mini App command search/copy catalogue and priced VIP plans
+- Automated Python compile and regression tests through GitHub Actions
 
 ## Under development — not active in token-only mode
 
 - Live streaming inside Telegram group voice chats (requires MTProto player account/API credentials and PyTgCalls)
 - Automatic voice-chat creation/joining and stream controls
 - Online music title search/catalogue
-- Automatic stream-end queue advancement
+- Automatic stream-end queue advancement (manual skip currently sends the next queued audio message)
 - Online payments and server-side payment verification
 - Advanced playlist playback and premium entitlement enforcement
 
