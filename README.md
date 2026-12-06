@@ -8,8 +8,8 @@ This repository currently ships a **token-only Telegram Bot API build**. It is a
 - Required: `BOT_TOKEN` from BotFather.
 - Optional: `MINI_APP_URL` (defaults to the published GitHub Pages Mini App URL), `DB_PATH`, `LOG_LEVEL`.
 
-Install: `pip install -r requirements.txt`  
-Start: `python main.py`
+Install and start: `bash start.sh`  
+Alternative start command after dependencies are installed: `python main.py`
 
 The owner Telegram ID is fixed in code as `8551698739`.
 
