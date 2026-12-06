@@ -55,5 +55,43 @@ class CoreTests(unittest.TestCase):
                              for name in ("API_ID", "API_HASH", "PLAYER_SESSION_STRING")))
 
 
+    def test_new_playlist_and_order_tables_exist(self):
+        with main.db() as con:
+            tables = {row["name"] for row in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertTrue({"playlists", "playlist_tracks", "request_history", "vip_orders"}.issubset(tables))
+
+    def test_playlist_tracks_are_removed_with_playlist(self):
+        with main.db() as con:
+            con.execute("INSERT INTO playlists(user_id,name,created_at) VALUES(?,?,?)", (91, "Mix", 1))
+            playlist_id = con.execute("SELECT id FROM playlists WHERE user_id=91").fetchone()["id"]
+            con.execute("INSERT INTO playlist_tracks(playlist_id,file_id,title,created_at) VALUES(?,?,?,?)",
+                        (playlist_id, "audio-file", "Song", 1))
+            con.execute("DELETE FROM playlists WHERE id=?", (playlist_id,))
+            remaining = con.execute("SELECT COUNT(*) n FROM playlist_tracks WHERE playlist_id=?",
+                                    (playlist_id,)).fetchone()["n"]
+        self.assertEqual(remaining, 0)
+
+    def test_group_request_history_isolated_by_chat(self):
+        with main.db() as con:
+            con.executemany(
+                "INSERT INTO request_history(chat_id,user_id,title,created_at) VALUES(?,?,?,?)",
+                [(-100, 1, "Song A", 100), (-100, 1, "Song B", 101),
+                 (-100, 2, "Song C", 102), (-200, 3, "Song D", 103)])
+            rows = con.execute(
+                "SELECT user_id,COUNT(*) total FROM request_history WHERE chat_id=? "
+                "GROUP BY user_id ORDER BY total DESC", (-100,)).fetchall()
+        self.assertEqual([(row["user_id"], row["total"]) for row in rows], [(1, 2), (2, 1)])
+
+    def test_vip_order_status_is_persisted(self):
+        with main.db() as con:
+            cur = con.execute(
+                "INSERT INTO vip_orders(user_id,plan_months,amount_toman,status,created_at) VALUES(?,?,?,?,?)",
+                (123, 3, 210000, "pending", 1))
+            row = con.execute("SELECT status,amount_toman FROM vip_orders WHERE id=?",
+                              (cur.lastrowid,)).fetchone()
+        self.assertEqual((row["status"], row["amount_toman"]), ("pending", 210000))
+
+
 if __name__ == "__main__":
     unittest.main()
