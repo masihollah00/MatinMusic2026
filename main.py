@@ -32,7 +32,7 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = 8551698739
 MAX_QUEUE = 30
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://masihollah00.github.io/MatinMusic2026/").strip()
-PRICE_DEFAULT = "قیمت پلن‌ها توسط مالک اعلام می‌شود."
+PRICE_DEFAULT = "۱ ماهه: ۷۰٬۰۰۰ تومان | ۲ ماهه: ۱۴۰٬۰۰۰ تومان | ۳ ماهه: ۲۱۰٬۰۰۰ تومان | ۶ ماهه: ۴۲۰٬۰۰۰ تومان | ۱۲ ماهه: ۸۴۰٬۰۰۰ تومان"
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(),
                     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 log = logging.getLogger("matinmusic.token")
@@ -57,6 +57,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS playlist_tracks(id INTEGER PRIMARY KEY AUTOINCREMENT,playlist_id INTEGER NOT NULL,file_id TEXT NOT NULL,title TEXT NOT NULL,duration INTEGER DEFAULT 0,created_at INTEGER NOT NULL,UNIQUE(playlist_id,file_id),FOREIGN KEY(playlist_id) REFERENCES playlists(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,action TEXT NOT NULL,target_id INTEGER,details TEXT,created_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS vip_orders(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,plan_months INTEGER NOT NULL,amount_toman INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,decided_at INTEGER,decided_by INTEGER);
+        CREATE INDEX IF NOT EXISTS idx_vip_orders_status ON vip_orders(status,created_at);
         """)
 
 def setting(key, default=""):
@@ -178,21 +180,35 @@ async def help_cmd(update, context):
 
 async def vip_cmd(update, context):
     register(update)
-    exp = expiry(update.effective_user.id)
-    status = f"🟢 فعال تا <b>{fmt_date(exp)}</b>" if exp else "⚪ اشتراک فعالی ثبت نشده"
-    await reply(update, f"💎 <b>MATIN VIP</b>\n{status}\n\nپلن‌ها: ۲، ۳، ۶ و ۱۲ ماهه\n"
-                        "برای درخواست: <code>/buy 2</code>\n"
-                        f"قیمت‌ها: {html.escape(setting('prices',PRICE_DEFAULT))}\n"
-                        "━━━━━━━━━━━━━━━━━━━━\n💳 پرداخت آنلاین و تأیید خودکار: <b>در حال توسعه</b>\nفعال‌سازی اشتراک فقط پس از تأیید مالک انجام می‌شود.", parse_mode=ParseMode.HTML)
+    exp=expiry(update.effective_user.id)
+    status=f"🟢 اشتراک فعال تا <b>{fmt_date(exp)}</b>" if exp else "⚪ اشتراک فعالی ثبت نشده"
+    prices_text=html.escape(setting("prices",PRICE_DEFAULT))
+    await reply(update, f"💎 <b>باشگاه MATIN MUSIC VIP</b>\\n━━━━━━━━━━━━━━━━━━━━\\n{status}\\n\\n<b>پلن‌ها</b>\\n۱ ماهه: ۷۰٬۰۰۰ تومان\\n۲ ماهه: ۱۴۰٬۰۰۰ تومان\\n۳ ماهه: ۲۱۰٬۰۰۰ تومان\\n۶ ماهه: ۴۲۰٬۰۰۰ تومان\\n۱۲ ماهه: ۸۴۰٬۰۰۰ تومان\\n\\n<b>تعرفه تنظیم‌شده:</b> {prices_text}\\n\\nبرای سفارش: <code>/buy 1</code> تا <code>/buy 12</code>\\nفعال‌سازی پس از بررسی پرداخت توسط مالک انجام می‌شود.",parse_mode=ParseMode.HTML)
 
 async def status_cmd(update, context):
     exp=expiry(update.effective_user.id)
-    await reply(update, f"📈 <b>وضعیت عضویت شما</b>\n{'🟢 اشتراک فعال تا '+fmt_date(exp) if exp else '⚪ در حال حاضر اشتراک فعالی برای حساب شما ثبت نشده است'}", parse_mode=ParseMode.HTML)
+    await reply(update, f"📈 <b>وضعیت عضویت شما</b>\\n{'🟢 اشتراک فعال تا '+fmt_date(exp) if exp else '⚪ در حال حاضر اشتراک فعالی برای حساب شما ثبت نشده است'}",parse_mode=ParseMode.HTML)
 
 async def buy_cmd(update, context):
-    if not context.args or context.args[0] not in ("2","3","6","12"):
-        await reply(update,"💎 <b>انتخاب پلن عضویت</b>\nیکی از فرمان‌های زیر را ارسال کنید:\n<code>/buy 2</code> · دوماهه\n<code>/buy 3</code> · سه‌ماهه\n<code>/buy 6</code> · شش‌ماهه\n<code>/buy 12</code> · دوازده‌ماهه"); return
-    await reply(update, f"✅ <b>درخواست عضویت ثبت شد.</b>\nپلن انتخابی: <b>{context.args[0]} ماهه</b>\nبرای هماهنگی و دریافت راهنمایی با پشتیبانی مالک در ارتباط باشید: https://t.me/fyckiyr", parse_mode=ParseMode.HTML)
+    plans={1:70000,2:140000,3:210000,6:420000,12:840000}
+    try: months=digits(context.args[0]) if context.args else 0
+    except Exception: months=0
+    if months not in plans:
+        await reply(update,"💎 <b>پلن‌های قابل سفارش</b>\\n۱ ماهه — ۷۰٬۰۰۰ تومان\\n۲ ماهه — ۱۴۰٬۰۰۰ تومان\\n۳ ماهه — ۲۱۰٬۰۰۰ تومان\\n۶ ماهه — ۴۲۰٬۰۰۰ تومان\\n۱۲ ماهه — ۸۴۰٬۰۰۰ تومان\\n\\nنمونه: <code>/buy 1</code>")
+        return
+    u=update.effective_user
+    with db() as con:
+        cur=con.execute("INSERT INTO vip_orders(user_id,plan_months,amount_toman,status,created_at) VALUES(?,?,?,'pending',?)",(u.id,months,plans[months],int(time.time())))
+        order_id=cur.lastrowid
+    uname="@"+u.username if u.username else "بدون نام کاربری"
+    body=f"🧾 <b>سفارش جدید MATIN VIP</b>\\nسفارش: <code>#{order_id}</code>\\nکاربر: {html.escape(u.first_name or '')} ({html.escape(uname)})\\nشناسه: <code>{u.id}</code>\\nپلن: <b>{months} ماهه</b>\\nمبلغ: <b>{plans[months]:,} تومان</b>\\n\\nپس از بررسی پرداخت، سفارش را تأیید کن."
+    kb=InlineKeyboardMarkup([[InlineKeyboardButton("✅ تأیید پرداخت و فعال‌سازی",callback_data=f"vipapprove:{order_id}"),InlineKeyboardButton("❌ رد سفارش",callback_data=f"vipreject:{order_id}")]])
+    try: await context.bot.send_message(chat_id=OWNER_ID,text=body,parse_mode=ParseMode.HTML,reply_markup=kb)
+    except Exception:
+        with db() as con: con.execute("UPDATE vip_orders SET status='owner_unreachable' WHERE id=?",(order_id,))
+        await reply(update,"⚠️ سفارش ثبت شد اما اعلان به مالک نرسید. از پشتیبانی پیگیری کن: https://t.me/fyckiyr")
+        return
+    await reply(update,f"✅ <b>سفارش ثبت شد.</b>\\nشماره: <code>#{order_id}</code>\\nپلن: <b>{months} ماهه</b>\\nمبلغ: <b>{plans[months]:,} تومان</b>\\n\\nدرخواست برای مالک ارسال شد. پس از پرداخت و تأیید، اشتراک خودکار فعال می‌شود.\\nپشتیبانی: https://t.me/fyckiyr",parse_mode=ParseMode.HTML)
 
 async def owner_guard(update):
     if not owner(update.effective_user.id):
@@ -354,6 +370,36 @@ async def favorites(update, context):
 async def callback(update, context):
     q=update.callback_query; await q.answer()
     uid=q.from_user.id; key=q.data
+    if key.startswith("vipapprove:") or key.startswith("vipreject:"):
+        if not owner(uid):
+            await q.answer("فقط مالک می‌تواند سفارش را بررسی کند.",show_alert=True); return
+        try: oid=int(key.split(":",1)[1])
+        except Exception: return
+        with db() as con:
+            order=con.execute("SELECT * FROM vip_orders WHERE id=?",(oid,)).fetchone()
+            if not order or order["status"]!="pending":
+                await q.answer("این سفارش قبلاً بررسی شده است.",show_alert=True); return
+            target=int(order["user_id"])
+            if key.startswith("vipapprove:"):
+                now=int(time.time()); months=int(order["plan_months"])
+                old=expiry(target); end=max(now,old or now)+months*30*86400
+                con.execute("""INSERT INTO subscriptions(user_id,starts_at,expires_at,plan_months,status,granted_by,duration_days)
+                    VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET starts_at=excluded.starts_at,expires_at=excluded.expires_at,plan_months=excluded.plan_months,status='active',granted_by=excluded.granted_by,duration_days=excluded.duration_days""",
+                    (target,now,end,months,"active",uid,months*30))
+                con.execute("UPDATE vip_orders SET status='approved',decided_at=?,decided_by=? WHERE id=?",(now,uid,oid))
+                audit(uid,"vip_order_approved",target,f"order={oid};months={months}")
+            else:
+                con.execute("UPDATE vip_orders SET status='rejected',decided_at=?,decided_by=? WHERE id=?",(int(time.time()),uid,oid))
+                audit(uid,"vip_order_rejected",target,f"order={oid}")
+        if key.startswith("vipapprove:"):
+            try: await context.bot.send_message(chat_id=target,text=f"🎉 اشتراک MATIN VIP شما فعال شد.\\nپلن: {months} ماهه\\nاعتبار تا: {fmt_date(end)}")
+            except Exception: pass
+            await q.edit_message_text(f"✅ سفارش #{oid} تأیید شد و اشتراک {months} ماهه فعال شد.")
+        else:
+            try: await context.bot.send_message(chat_id=target,text=f"❌ سفارش MATIN VIP شما (#{oid}) تأیید نشد. برای پیگیری با پشتیبانی تماس بگیر: https://t.me/fyckiyr")
+            except Exception: pass
+            await q.edit_message_text(f"❌ سفارش #{oid} رد شد.")
+        return
     if key=="home": text=WELCOME; markup=main_keyboard(uid)
     elif key=="help": text=HELP; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="vip":
@@ -393,7 +439,7 @@ def main():
         if not parts:
             return
         aliases = {
-            "راهنما": help_cmd, "وی‌آی‌پی": vip_cmd, "وضعیت": status_cmd,
+            "راهنما": help_cmd, "وی‌آی‌پی": vip_cmd, "وضعیت": status_cmd, "اشتراک": vip_cmd, "خرید": buy_cmd, "پنل": start, "منو": start,
             "شارژ": grant_months, "فعال‌سازی": grant_months, "لغو": revoke,
             "افزودن‌مدیر": adminadd, "حذف‌مدیر": adminremove, "آمار": stats,
             "اطلاعیه": announce, "صف": queue_cmd, "بعدی": skip,
@@ -404,7 +450,7 @@ def main():
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|ذخیره|علاقه‌مندی)(?:\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|ذخیره|علاقه‌مندی)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
