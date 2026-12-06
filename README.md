@@ -41,6 +41,14 @@ The owner Telegram ID is fixed in code as `8551698739`.
 
 **Important:** Sending an audio file as a Telegram message is not the same as live playback inside a voice chat. Do not advertise voice-chat streaming or online payments as active.
 
-## Deployment
+## Wispbyte deployment (Python 3.11)
+
+1. Create a **Python 3.11** worker/server and connect this repository's `main` branch.
+2. Install command: `python -m pip install --disable-pip-version-check -r requirements.txt`
+3. Start command: `python -u main.py` (or `bash start.sh`; the script installs the pinned dependencies before starting).
+4. In Environment Variables, add only the required `BOT_TOKEN`. Do not add API_ID, API_HASH, player sessions, or payment secrets for this token-only version.
+5. Attach persistent storage for the `data/` directory if the host offers it. Keep only **one running bot instance** for this token; multiple polling instances can cause Telegram getUpdates conflicts.
+
+The runtime dependencies are pinned to compatible versions. Startup performs a SQLite integrity check, uses short-lived database connections, enables a 30-second SQLite busy timeout, and configures Telegram network timeouts plus limited bootstrap retries. Logs are unbuffered with the recommended start command.
 
 Set `BOT_TOKEN` in the Wispbyte Environment Variables panel. Do not paste it into chat or commit it to GitHub. Use a persistent disk/volume for the `data/` directory so SQLite records survive redeployments.
