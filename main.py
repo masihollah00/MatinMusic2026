@@ -382,7 +382,7 @@ async def health_cmd(update, context):
             integrity = con.execute("PRAGMA quick_check").fetchone()[0]
         if integrity != "ok":
             raise RuntimeError(integrity)
-        await reply(update, "🟢 <b>وضعیت سرویس: سالم</b>\\nپایگاه داده: بررسی شد\\nنسخه: Token Bot API", parse_mode=ParseMode.HTML)
+        await reply(update, "🟢 <b>وضعیت سرویس: سالم</b>\nپایگاه داده: بررسی شد\nنسخه: Token Bot API", parse_mode=ParseMode.HTML)
     except Exception:
         log.exception("Health check failed")
         await reply(update, "🔴 بررسی سلامت با خطا روبه‌رو شد؛ مدیر سامانه باید گزارش هاست را بررسی کند.")
