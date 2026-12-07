@@ -11,7 +11,6 @@ from contextlib import contextmanager
 import os
 import re
 import sqlite3
-import shutil
 import time
 from pathlib import Path
 from typing import Optional
@@ -230,7 +229,7 @@ HELP = (
     "💎 <b>حساب و عضویت</b>\n"
     "• <code>/vip</code> — مشاهده پلن‌ها و شرایط\n"
     "• <code>/status</code> — بررسی وضعیت اشتراک\n"
-    "• <code>/buy 1</code> تا <code>/buy 12</code> — ثبت سفارش یکی از پنج پلن\n"
+    "• <code>/buy 1</code> تا <code>/buy 12</code> — ثبت سفارش یکی از پنج پلن\n    "• <code>/myorders</code> — پیگیری وضعیت سفارش‌های من\n"
     "• «پروفایل» — آمار شخصی و روزهای باقی‌مانده VIP\n"
     "• «آمارگروه» — رتبه‌بندی درخواست‌دهندگان ۳۰ روز اخیر گروه\n"
     "━━━━━━━━━━━━━━━━━━━━\n"
@@ -381,8 +380,7 @@ async def health_cmd(update, context):
     try:
         with db() as con:
             integrity = con.execute("PRAGMA quick_check").fetchone()[0]
-            users = con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        if integrity != "ok":
+            if integrity != "ok":
             raise RuntimeError(integrity)
         await reply(update, f"🟢 <b>وضعیت سرویس: سالم</b>\nپایگاه داده: تأیید شد\nکاربران ثبت‌شده: {users:,}\nنسخه: Token Bot API", parse_mode=ParseMode.HTML)
     except Exception:
