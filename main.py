@@ -431,11 +431,15 @@ async def play_file(update, context):
         if recent>=user_limit:
             await reply(update,f"⏳ محدودیت درخواست گروه فعال است؛ هر کاربر حداکثر {user_limit} درخواست در {window//60} دقیقه می‌تواند ثبت کند.")
             return
-        cur=con.execute("INSERT INTO queue(chat_id,requester_id,requester_name,file_id,title,duration,created_at) VALUES(?,?,?,?,?,?,?)",
-                        (msg.chat_id,update.effective_user.id,update.effective_user.first_name,fid,title,dur,now))
+        try:
+            cur=con.execute("INSERT INTO queue(chat_id,requester_id,requester_name,file_id,title,duration,created_at) VALUES(?,?,?,?,?,?,?)",
+                            (msg.chat_id,update.effective_user.id,update.effective_user.first_name,fid,title,dur,now))
+        except sqlite3.IntegrityError:
+            await reply(update,"🔁 این فایل هم‌زمان توسط عضو دیگری ثبت شد؛ درخواست تکراری پذیرفته نشد.")
+            return
         con.execute("INSERT INTO request_history(chat_id,user_id,title,created_at) VALUES(?,?,?,?)",
                     (msg.chat_id,update.effective_user.id,title,now))
-        pos=count+1
+        pos=con.execute("SELECT COUNT(*) n FROM queue WHERE chat_id=? AND id<=?",(msg.chat_id,cur.lastrowid)).fetchone()["n"]
     # Bot API can resend an audio file as a message; it cannot stream into a voice chat.
     if pos==1:
         try:
