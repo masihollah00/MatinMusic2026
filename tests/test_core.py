@@ -180,5 +180,34 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(result, "ok")
 
 
+    def test_queue_rejects_duplicate_active_file_per_group(self):
+        with main.db() as con:
+            con.execute(
+                "INSERT INTO queue(chat_id,requester_id,requester_name,file_id,title,duration,created_at) VALUES(?,?,?,?,?,?,?)",
+                (-1001, 7, "tester", "same-file", "Track", 90, 1),
+            )
+            with self.assertRaises(main.sqlite3.IntegrityError):
+                con.execute(
+                    "INSERT INTO queue(chat_id,requester_id,requester_name,file_id,title,duration,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (-1001, 8, "another", "same-file", "Track copy", 90, 2),
+                )
+
+    def test_database_backup_is_valid_and_restorable(self):
+        with main.db() as con:
+            con.execute("INSERT INTO users(user_id,username,first_name,joined_at) VALUES(?,?,?,?)",
+                        (991, "backup_user", "Backup User", 123))
+        backup = main.create_database_backup()
+        self.assertTrue(backup.exists())
+        restored = main.sqlite3.connect(str(backup))
+        try:
+            self.assertEqual(restored.execute("PRAGMA quick_check").fetchone()[0], "ok")
+            self.assertEqual(restored.execute("SELECT username FROM users WHERE user_id=991").fetchone()[0],
+                             "backup_user")
+        finally:
+            restored.close()
+            backup.unlink()
+            backup.parent.rmdir()
+
+
 if __name__ == "__main__":
     unittest.main()

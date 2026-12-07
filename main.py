@@ -30,6 +30,7 @@ DATA.mkdir(exist_ok=True)
 _db_env = os.getenv("DB_PATH", "").strip()
 DB_PATH = Path(_db_env).expanduser() if _db_env else DATA / "matinmusic.sqlite3"
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+STARTED_AT = time.time()
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = 8551698739
 MAX_QUEUE = 30
@@ -91,6 +92,9 @@ def init_db():
         CREATE TABLE IF NOT EXISTS skip_votes(id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id INTEGER NOT NULL,queue_id INTEGER NOT NULL,user_id INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(chat_id,queue_id,user_id));
         CREATE INDEX IF NOT EXISTS idx_skip_votes_queue ON skip_votes(chat_id,queue_id);
         """)
+        con.execute("""DELETE FROM queue WHERE id NOT IN
+                       (SELECT MIN(id) FROM queue GROUP BY chat_id,file_id)""")
+        con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_unique_file ON queue(chat_id,file_id)")
 
 def setting(key, default=""):
     with db() as con:
@@ -117,6 +121,31 @@ def audit(actor, action, target=None, details=""):
     with db() as con:
         con.execute("INSERT INTO audit(actor_id,action,target_id,details,created_at) VALUES(?,?,?,?,?)",
                     (actor,action,target,details[:400],int(time.time())))
+
+def create_database_backup(keep=7):
+    """Create a consistent SQLite snapshot, including committed WAL content."""
+    backup_dir = Path(DB_PATH).parent / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    target = backup_dir / f"matinmusic-{stamp}.sqlite3"
+    source = sqlite3.connect(str(DB_PATH), timeout=30)
+    destination = sqlite3.connect(str(target))
+    try:
+        source.backup(destination)
+        result = destination.execute("PRAGMA quick_check").fetchone()[0]
+        if result != "ok":
+            raise RuntimeError(f"Backup integrity check failed: {result}")
+    finally:
+        destination.close()
+        source.close()
+    backups = sorted(backup_dir.glob("matinmusic-*.sqlite3"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in backups[max(1, int(keep)):] :
+        try:
+            old.unlink()
+        except OSError:
+            log.warning("Could not remove old backup: %s", old)
+    return target
+
 
 def register(update):
     u = update.effective_user
@@ -201,6 +230,7 @@ HELP = (
     "• <code>/vip</code> — مشاهده پلن‌ها و شرایط\n"
     "• <code>/status</code> — بررسی وضعیت اشتراک\n"
     "• <code>/buy 1</code> تا <code>/buy 12</code> — ثبت سفارش یکی از پنج پلن\n"
+    "• <code>/myorders</code> — پیگیری وضعیت سفارش‌های من\n"
     "• «پروفایل» — آمار شخصی و روزهای باقی‌مانده VIP\n"
     "• «آمارگروه» — رتبه‌بندی درخواست‌دهندگان ۳۰ روز اخیر گروه\n"
     "━━━━━━━━━━━━━━━━━━━━\n"
@@ -326,12 +356,82 @@ async def adminremove(update, context): await manage_admin(update,context,False)
 
 async def stats(update, context):
     if not await owner_guard(update): return
+    now = int(time.time())
     with db() as con:
         users=con.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
         groups=con.execute("SELECT COUNT(*) n FROM groups").fetchone()["n"]
-        subs=con.execute("SELECT COUNT(*) n FROM subscriptions WHERE status='active' AND expires_at>?",(int(time.time()),)).fetchone()["n"]
+        subs=con.execute("SELECT COUNT(*) n FROM subscriptions WHERE status='active' AND expires_at>?",(now,)).fetchone()["n"]
         queued=con.execute("SELECT COUNT(*) n FROM queue").fetchone()["n"]
-    await reply(update,f"📊 کاربران: {users}\n👥 گروه‌ها: {groups}\n💎 اشتراک فعال: {subs}\n🎧 صف‌ها: {queued}")
+        pending=con.execute("SELECT COUNT(*) n FROM vip_orders WHERE status='pending'").fetchone()["n"]
+        approved=con.execute("SELECT COUNT(*) n FROM vip_orders WHERE status='approved'").fetchone()["n"]
+        requests=con.execute("SELECT COUNT(*) n FROM request_history WHERE created_at>=?",(now-86400,)).fetchone()["n"]
+    uptime = max(0, int(time.time() - STARTED_AT))
+    hours, rem = divmod(uptime, 3600)
+    minutes = rem // 60
+    await reply(update,
+        "📊 <b>گزارش مدیریتی MATIN MUSIC</b>\n━━━━━━━━━━━━━━━━━━━━"
+        f"\n👤 کاربران ثبت‌شده: <b>{users:,}</b>\n👥 گروه‌های ثبت‌شده: <b>{groups:,}</b>"
+        f"\n💎 اشتراک‌های فعال: <b>{subs:,}</b>\n🧾 سفارش‌های در انتظار: <b>{pending:,}</b>"
+        f"\n✅ سفارش‌های تأییدشده: <b>{approved:,}</b>\n🎧 درخواست‌های ۲۴ ساعت: <b>{requests:,}</b>"
+        f"\n📚 موارد داخل صف‌ها: <b>{queued:,}</b>\n⏱ زمان فعالیت این اجرا: <b>{hours} ساعت و {minutes} دقیقه</b>",
+        parse_mode=ParseMode.HTML)
+
+
+async def health_cmd(update, context):
+    try:
+        with db() as con:
+            integrity = con.execute("PRAGMA quick_check").fetchone()[0]
+        if integrity != "ok":
+            raise RuntimeError(integrity)
+        await reply(update, "🟢 <b>وضعیت سرویس: سالم</b>\nپایگاه داده: بررسی شد\nنسخه: Token Bot API", parse_mode=ParseMode.HTML)
+    except Exception:
+        log.exception("Health check failed")
+        await reply(update, "🔴 بررسی سلامت با خطا روبه‌رو شد؛ مدیر سامانه باید گزارش هاست را بررسی کند.")
+
+
+async def backup_cmd(update, context):
+    if not await owner_guard(update):
+        return
+    try:
+        path = create_database_backup()
+        with path.open("rb") as stream:
+            await context.bot.send_document(chat_id=update.effective_user.id, document=stream,
+                filename=path.name, caption="🛡 نسخه پشتیبان پایگاه داده MATIN MUSIC\nاعتبار فایل با بررسی SQLite تأیید شده است.")
+        audit(update.effective_user.id, "database_backup_created", None, path.name)
+        await reply(update, "✅ نسخه پشتیبان ساخته و به گفتگوی خصوصی مالک ارسال شد.")
+    except Exception:
+        log.exception("Database backup failed")
+        await reply(update, "❌ تهیه نسخه پشتیبان ناموفق بود؛ فضای دیسک و مجوز نوشتن هاست را بررسی کن.")
+
+
+async def orders_cmd(update, context):
+    if not await owner_guard(update):
+        return
+    with db() as con:
+        rows = con.execute("SELECT id,user_id,plan_months,amount_toman,status FROM vip_orders ORDER BY created_at DESC LIMIT 15").fetchall()
+    if not rows:
+        await reply(update, "🧾 هنوز سفارشی ثبت نشده است.")
+        return
+    labels = {"pending": "در انتظار", "approved": "تأییدشده", "rejected": "ردشده", "owner_unreachable": "اعلان ناموفق"}
+    lines = ["🧾 <b>آخرین سفارش‌های MATIN VIP</b>"]
+    for row in rows:
+        lines.append(f"#{row['id']} • کاربر <code>{row['user_id']}</code> • {row['plan_months']} ماه • {row['amount_toman']:,} تومان • {labels.get(row['status'], row['status'])}")
+    await reply(update, "\n".join(lines), parse_mode=ParseMode.HTML)
+
+
+async def myorders_cmd(update, context):
+    user = update.effective_user
+    with db() as con:
+        rows = con.execute("SELECT id,plan_months,amount_toman,status FROM vip_orders WHERE user_id=? ORDER BY created_at DESC LIMIT 5", (user.id,)).fetchall()
+    if not rows:
+        await reply(update, "🧾 برای حساب شما هنوز سفارشی ثبت نشده است. برای شروع از «خرید» یا /buy استفاده کن.")
+        return
+    labels = {"pending": "در انتظار بررسی مالک", "approved": "تأیید و فعال‌شده", "rejected": "ردشده", "owner_unreachable": "ثبت شده؛ اعلان به مالک ناموفق"}
+    lines = ["🧾 <b>پیگیری سفارش‌های شما</b>"]
+    for row in rows:
+        lines.append(f"#{row['id']} • پلن {row['plan_months']} ماهه • {row['amount_toman']:,} تومان\nوضعیت: <b>{labels.get(row['status'], row['status'])}</b>")
+    await reply(update, "\n\n".join(lines), parse_mode=ParseMode.HTML)
+
 
 async def prices(update, context):
     if not await owner_guard(update): return
@@ -358,12 +458,17 @@ async def announce(update, context):
     await reply(update,"📢 <b>اطلاعیه مدیریت</b>\n\n"+html.escape(body),parse_mode=ParseMode.HTML)
 
 async def group_admin(update, context):
-    uid=update.effective_user.id; chat=update.effective_chat.id
-    if admin(uid): return True
+    """Only Telegram's role in this exact chat grants group-admin powers."""
+    user = update.effective_user
+    chat = update.effective_chat
+    if not user or not chat or chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP):
+        return False
     try:
-        member=await context.bot.get_chat_member(chat,uid)
-        return member.status in ("administrator","creator")
-    except Exception: return False
+        member = await context.bot.get_chat_member(chat.id, user.id)
+        return member.status in ("administrator", "creator")
+    except Exception:
+        log.exception("Could not verify group administrator | chat=%s user=%s", chat.id, user.id)
+        return False
 
 def audio_of(message):
     media=message.audio or message.voice or (message.document if message.document and (message.document.mime_type or "").startswith("audio/") else None)
@@ -396,11 +501,15 @@ async def play_file(update, context):
         if recent>=user_limit:
             await reply(update,f"⏳ محدودیت درخواست گروه فعال است؛ هر کاربر حداکثر {user_limit} درخواست در {window//60} دقیقه می‌تواند ثبت کند.")
             return
-        cur=con.execute("INSERT INTO queue(chat_id,requester_id,requester_name,file_id,title,duration,created_at) VALUES(?,?,?,?,?,?,?)",
-                        (msg.chat_id,update.effective_user.id,update.effective_user.first_name,fid,title,dur,now))
+        try:
+            cur=con.execute("INSERT INTO queue(chat_id,requester_id,requester_name,file_id,title,duration,created_at) VALUES(?,?,?,?,?,?,?)",
+                            (msg.chat_id,update.effective_user.id,update.effective_user.first_name,fid,title,dur,now))
+        except sqlite3.IntegrityError:
+            await reply(update,"🔁 این فایل هم‌زمان توسط عضو دیگری ثبت شد؛ درخواست تکراری پذیرفته نشد.")
+            return
         con.execute("INSERT INTO request_history(chat_id,user_id,title,created_at) VALUES(?,?,?,?)",
                     (msg.chat_id,update.effective_user.id,title,now))
-        pos=count+1
+        pos=con.execute("SELECT COUNT(*) n FROM queue WHERE chat_id=? AND id<=?",(msg.chat_id,cur.lastrowid)).fetchone()["n"]
     # Bot API can resend an audio file as a message; it cannot stream into a voice chat.
     if pos==1:
         try:
@@ -767,7 +876,7 @@ async def callback(update, context):
         markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="features": text=FEATURES; markup=InlineKeyboardMarkup([[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="owner" and owner(uid):
-        text="👑 <b>کنسول مدیریت مالک | MATIN MUSIC</b>\n━━━━━━━━━━━━━━━━━━━━\n💎 <b>مدیریت اشتراک</b>\n<code>/grant USER_ID MONTHS</code> — اعطای اشتراک ماهانه\n<code>/grantdays USER_ID DAYS</code> — اعطای اشتراک روزانه\n<code>/revoke USER_ID</code> — لغو اشتراک\n\n🛡 <b>مدیریت دسترسی مدیران</b>\n<code>/adminadd USER_ID</code> — افزودن مدیر\n<code>/adminremove USER_ID</code> — حذف مدیر\n\n📊 <b>گزارش و تنظیمات</b>\n<code>/stats</code> — آمار سامانه\n<code>/setprices 70000 140000 210000 420000 840000</code> — تنظیم پنج تعرفه\n<code>/announce متن</code> — ثبت پیام اطلاع‌رسانی در همین گفتگو\n━━━━━━━━━━━━━━━━━━━━\n🔐 دسترسی این بخش فقط برای مالک اصلی فعال است."
+        text="👑 <b>کنسول مدیریت مالک | MATIN MUSIC</b>\n━━━━━━━━━━━━━━━━━━━━\n💎 <b>مدیریت اشتراک</b>\n<code>/grant USER_ID MONTHS</code> — اعطای اشتراک ماهانه\n<code>/grantdays USER_ID DAYS</code> — اعطای اشتراک روزانه\n<code>/revoke USER_ID</code> — لغو اشتراک\n\n🛡 <b>مدیریت دسترسی مدیران</b>\n<code>/adminadd USER_ID</code> — افزودن مدیر\n<code>/adminremove USER_ID</code> — حذف مدیر\n\n📊 <b>گزارش و تنظیمات</b>\n<code>/stats</code> — داشبورد آمار و عملکرد\n<code>/orders</code> — گزارش سفارش‌های اخیر\n<code>/backup</code> — ساخت نسخه پشتیبان دیتابیس\n<code>/health</code> — بررسی سلامت پایگاه داده\n<code>/setprices 70000 140000 210000 420000 840000</code> — تنظیم پنج تعرفه\n<code>/announce متن</code> — ثبت پیام اطلاع‌رسانی در همین گفتگو\n━━━━━━━━━━━━━━━━━━━━\n🔐 دسترسی این بخش فقط برای مالک اصلی فعال است."
         markup=InlineKeyboardMarkup([[InlineKeyboardButton("🧾 سفارش‌های در انتظار",callback_data="ownerorders")],[InlineKeyboardButton("🏠 بازگشت",callback_data="home")]])
     elif key=="ownerorders" and owner(uid):
         with db() as con:
@@ -796,7 +905,7 @@ def main():
          .build())
     for names,fn in [
         (["start","menu"],start),(["help","راهنما"],help_cmd),(["vip"],vip_cmd),(["status"],status_cmd),
-        (["buy"],buy_cmd),(["grant"],grant_months),(["grantdays"],grant_days),(["شارژ","فعال‌سازی"],grant_days),
+        (["buy"],buy_cmd),(["health"],health_cmd),(["backup"],backup_cmd),(["orders"],orders_cmd),(["myorders"],myorders_cmd),(["grant"],grant_months),(["grantdays"],grant_days),(["شارژ","فعال‌سازی"],grant_days),
         (["revoke","لغو"],revoke),(["adminadd","افزودن‌مدیر"],adminadd),(["adminremove","حذف‌مدیر"],adminremove),
         (["stats","آمار"],stats),(["setprices"],prices),(["announce","اطلاعیه"],announce),
         (["queue","صف"],queue_cmd),(["skip","بعدی"],skip),(["remove","حذف‌ازصف"],remove),
@@ -826,12 +935,13 @@ def main():
             "حذف‌پلی‌لیست": delete_playlist, "تغییرنام‌پلی‌لیست": rename_playlist,
             "حذف‌آهنگ‌ازپلی‌لیست": remove_playlist_track, "حذف‌علاقه‌مندی": remove_favorite,
             "پروفایل": profile, "آمارگروه": group_leaderboard, "تنظیم‌قیمت": prices, "رأی‌بعدی": vote_skip, "محدودیت": group_limit,
+            "سلامت": health_cmd, "پشتیبان": backup_cmd, "سفارش‌ها": orders_cmd, "سفارش‌های‌من": myorders_cmd,
         }
         fn = aliases.get(parts[0])
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت)(?:\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت|سلامت|پشتیبان|سفارش‌ها|سفارش‌های‌من)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
