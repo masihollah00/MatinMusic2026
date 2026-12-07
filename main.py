@@ -5,13 +5,17 @@ are intentionally marked as under development. This build runs with BOT_TOKEN on
 """
 from __future__ import annotations
 
+import asyncio
 import html
+import json
 import logging
 from contextlib import contextmanager
 import os
 import re
 import sqlite3
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Optional
 
@@ -265,6 +269,13 @@ async def reply(update, text, **kwargs):
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     register(update)
+    if context.args and context.args[0].startswith("buy_"):
+        try:
+            months = digits(context.args[0][4:])
+        except Exception:
+            months = 0
+        await create_vip_order(update, context, months)
+        return
     await reply(update, WELCOME, parse_mode=ParseMode.HTML,
                  reply_markup=main_keyboard(update.effective_user.id))
 
@@ -282,26 +293,107 @@ async def status_cmd(update, context):
     exp=expiry(update.effective_user.id)
     await reply(update, f"📈 <b>وضعیت عضویت شما</b>\n{'🟢 اشتراک فعال تا '+fmt_date(exp) if exp else '⚪ در حال حاضر اشتراک فعالی برای حساب شما ثبت نشده است'}",parse_mode=ParseMode.HTML)
 
-async def buy_cmd(update, context):
-    plans=plan_prices()
-    try: months=digits(context.args[0]) if context.args else 0
-    except Exception: months=0
+async def create_vip_order(update, context, months):
+    plans = plan_prices()
     if months not in plans:
-        await reply(update,"💎 <b>پلن‌های قابل سفارش</b>\n"+format_plan_prices(plans)+"\n\nنمونه: <code>/buy 1</code>",parse_mode=ParseMode.HTML)
+        await reply(update, "💎 <b>پلن‌های قابل سفارش</b>\\n" + format_plan_prices(plans) +
+                    "\\n\\nنمونه: <code>/buy 1</code>", parse_mode=ParseMode.HTML)
         return
-    u=update.effective_user
+    user = update.effective_user
+    chat = update.effective_chat
+    if chat.type != ChatType.PRIVATE:
+        me = await context.bot.get_me()
+        url = f"https://t.me/{me.username}?start=buy_{months}"
+        markup = InlineKeyboardMarkup([[InlineKeyboardButton("🔒 ادامه خرید در گفتگوی خصوصی", url=url)]])
+        await reply(update, "🔐 برای حفظ حریم خصوصی، ثبت سفارش و پیگیری خرید فقط در گفتگوی خصوصی ربات انجام می‌شود.\\nروی دکمه زیر بزن تا ادامه خرید در پیوی باز شود.", reply_markup=markup)
+        return
     with db() as con:
-        cur=con.execute("INSERT INTO vip_orders(user_id,plan_months,amount_toman,status,created_at) VALUES(?,?,?,'pending',?)",(u.id,months,plans[months],int(time.time())))
-        order_id=cur.lastrowid
-    uname="@"+u.username if u.username else "بدون نام کاربری"
-    body=f"🧾 <b>سفارش جدید MATIN VIP</b>\nسفارش: <code>#{order_id}</code>\nکاربر: {html.escape(u.first_name or '')} ({html.escape(uname)})\nشناسه: <code>{u.id}</code>\nپلن: <b>{months} ماهه</b>\nمبلغ: <b>{plans[months]:,} تومان</b>\n\nپس از بررسی پرداخت، سفارش را تأیید کن."
-    kb=InlineKeyboardMarkup([[InlineKeyboardButton("✅ تأیید پرداخت و فعال‌سازی",callback_data=f"vipapprove:{order_id}"),InlineKeyboardButton("❌ رد سفارش",callback_data=f"vipreject:{order_id}")]])
-    try: await context.bot.send_message(chat_id=OWNER_ID,text=body,parse_mode=ParseMode.HTML,reply_markup=kb)
+        cur = con.execute(
+            "INSERT INTO vip_orders(user_id,plan_months,amount_toman,status,created_at) VALUES(?,?,?,'pending',?)",
+            (user.id, months, plans[months], int(time.time())))
+        order_id = cur.lastrowid
+    username = "@" + user.username if user.username else "بدون نام کاربری"
+    body = (f"🧾 <b>سفارش جدید MATIN VIP</b>\\nسفارش: <code>#{order_id}</code>"
+            f"\\nکاربر: {html.escape(user.first_name or '')} ({html.escape(username)})"
+            f"\\nشناسه: <code>{user.id}</code>\\nپلن: <b>{months} ماهه</b>"
+            f"\\nمبلغ: <b>{plans[months]:,} تومان</b>\\n\\nپس از بررسی پرداخت، سفارش را تأیید کن.")
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ تأیید پرداخت و فعال‌سازی", callback_data=f"vipapprove:{order_id}"),
+        InlineKeyboardButton("❌ رد سفارش", callback_data=f"vipreject:{order_id}")
+    ]])
+    try:
+        await context.bot.send_message(chat_id=OWNER_ID, text=body, parse_mode=ParseMode.HTML, reply_markup=keyboard)
     except Exception:
-        with db() as con: con.execute("UPDATE vip_orders SET status='owner_unreachable' WHERE id=?",(order_id,))
-        await reply(update,"⚠️ سفارش ثبت شد اما اعلان به مالک نرسید. از پشتیبانی پیگیری کن: https://t.me/fyckiyr")
+        with db() as con:
+            con.execute("UPDATE vip_orders SET status='owner_unreachable' WHERE id=?", (order_id,))
+        await reply(update, "⚠️ سفارش ثبت شد اما اعلان به مالک نرسید. از پشتیبانی پیگیری کن: https://t.me/fyckiyr")
         return
-    await reply(update,f"✅ <b>سفارش ثبت شد.</b>\nشماره: <code>#{order_id}</code>\nپلن: <b>{months} ماهه</b>\nمبلغ: <b>{plans[months]:,} تومان</b>\n\nدرخواست برای مالک ارسال شد. پس از پرداخت و تأیید، اشتراک خودکار فعال می‌شود.\nپشتیبانی: https://t.me/fyckiyr",parse_mode=ParseMode.HTML)
+    await reply(update,
+        f"✅ <b>سفارش شما با موفقیت ثبت شد.</b>\\n━━━━━━━━━━━━━━━━━━━━"
+        f"\\n🧾 شماره سفارش: <code>#{order_id}</code>\\n💎 پلن: <b>{months} ماهه</b>"
+        f"\\n💳 مبلغ: <b>{plans[months]:,} تومان</b>"
+        "\\n\\nدرخواست خرید به‌صورت خصوصی برای مالک ارسال شد. پس از بررسی پرداخت و تأیید مالک، اشتراک به‌طور خودکار فعال می‌شود."
+        "\\nبرای پیگیری: <code>/myorders</code>\\nپشتیبانی: https://t.me/fyckiyr",
+        parse_mode=ParseMode.HTML)
+
+
+async def buy_cmd(update, context):
+    try:
+        months = digits(context.args[0]) if context.args else 0
+    except Exception:
+        months = 0
+    await create_vip_order(update, context, months)
+
+
+async def music_search(update, context):
+    query = " ".join(context.args).strip()
+    if not query and update.effective_message and update.effective_message.text:
+        parts = update.effective_message.text.strip().split(maxsplit=1)
+        query = parts[1].strip() if len(parts) > 1 else ""
+    if not query:
+        await reply(update, "🔎 نام آهنگ یا خواننده را بعد از فرمان بنویس.\\nنمونه: <code>/search Imagine Dragons</code> یا <code>جستجو آهنگ شادمهر</code>", parse_mode=ParseMode.HTML)
+        return
+    last = context.user_data.get("last_music_search", 0)
+    if time.time() - last < 4:
+        await reply(update, "⏳ برای جلوگیری از درخواست‌های پیاپی، چند ثانیه صبر کن.")
+        return
+    context.user_data["last_music_search"] = time.time()
+    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+    def fetch_results():
+        params = urllib.parse.urlencode({"term": query, "entity": "song", "limit": 5, "country": "US"})
+        request = urllib.request.Request("https://itunes.apple.com/search?" + params, headers={"User-Agent": "MATIN-MUSIC/1.0"})
+        with urllib.request.urlopen(request, timeout=12) as response:
+            payload = json.loads(response.read(2_000_000).decode("utf-8"))
+        return payload.get("results", [])
+    try:
+        results = await asyncio.to_thread(fetch_results)
+    except Exception:
+        log.exception("Music catalog search failed")
+        await reply(update, "⚠️ سرویس جست‌وجوی کاتالوگ فعلاً در دسترس نیست. کمی بعد دوباره امتحان کن.")
+        return
+    if not results:
+        await reply(update, "🔎 نتیجه‌ای پیدا نشد. نام خواننده یا آهنگ را دقیق‌تر وارد کن.")
+        return
+    lines = ["🎵 <b>نتایج جست‌وجوی موسیقی</b>", "━━━━━━━━━━━━━━━━━━━━"]
+    buttons = []
+    for index, item in enumerate(results[:5], 1):
+        title = html.escape(str(item.get("trackName") or "بدون عنوان"))
+        artist = html.escape(str(item.get("artistName") or "هنرمند نامشخص"))
+        album = html.escape(str(item.get("collectionName") or ""))
+        lines.append(f"\\n<b>{index}. {title}</b>\\n🎤 {artist}" + (f"\\n💿 {album}" if album else ""))
+        row = []
+        preview = item.get("previewUrl")
+        store = item.get("trackViewUrl")
+        if preview and str(preview).startswith("https://"):
+            row.append(InlineKeyboardButton(f"▶️ پیش‌نمایش {index}", url=preview))
+        if store and str(store).startswith("https://"):
+            row.append(InlineKeyboardButton("صفحه رسمی", url=store))
+        if row:
+            buttons.append(row)
+    lines.append("\\n<i>پیش‌نمایش‌ها از کاتالوگ رسمی Apple هستند؛ فایل کامل یا دانلود غیرمجاز ارائه نمی‌شود.</i>")
+    await reply(update, "\\n".join(lines), parse_mode=ParseMode.HTML,
+                reply_markup=InlineKeyboardMarkup(buttons) if buttons else None)
+
 
 async def owner_guard(update):
     if not owner(update.effective_user.id):
@@ -905,7 +997,7 @@ def main():
          .build())
     for names,fn in [
         (["start","menu"],start),(["help","راهنما"],help_cmd),(["vip"],vip_cmd),(["status"],status_cmd),
-        (["buy"],buy_cmd),(["health"],health_cmd),(["backup"],backup_cmd),(["orders"],orders_cmd),(["myorders"],myorders_cmd),(["grant"],grant_months),(["grantdays"],grant_days),(["شارژ","فعال‌سازی"],grant_days),
+        (["buy"],buy_cmd),(["search"],music_search),(["health"],health_cmd),(["backup"],backup_cmd),(["orders"],orders_cmd),(["myorders"],myorders_cmd),(["grant"],grant_months),(["grantdays"],grant_days),(["شارژ","فعال‌سازی"],grant_days),
         (["revoke","لغو"],revoke),(["adminadd","افزودن‌مدیر"],adminadd),(["adminremove","حذف‌مدیر"],adminremove),
         (["stats","آمار"],stats),(["setprices"],prices),(["announce","اطلاعیه"],announce),
         (["queue","صف"],queue_cmd),(["skip","بعدی"],skip),(["remove","حذف‌ازصف"],remove),
@@ -935,13 +1027,13 @@ def main():
             "حذف‌پلی‌لیست": delete_playlist, "تغییرنام‌پلی‌لیست": rename_playlist,
             "حذف‌آهنگ‌ازپلی‌لیست": remove_playlist_track, "حذف‌علاقه‌مندی": remove_favorite,
             "پروفایل": profile, "آمارگروه": group_leaderboard, "تنظیم‌قیمت": prices, "رأی‌بعدی": vote_skip, "محدودیت": group_limit,
-            "سلامت": health_cmd, "پشتیبان": backup_cmd, "سفارش‌ها": orders_cmd, "سفارش‌های‌من": myorders_cmd,
+            "سلامت": health_cmd, "پشتیبان": backup_cmd, "سفارش‌ها": orders_cmd, "سفارش‌های‌من": myorders_cmd, "جستجو": music_search, "جستجوی‌آهنگ": music_search,
         }
         fn = aliases.get(parts[0])
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت|سلامت|پشتیبان|سفارش‌ها|سفارش‌های‌من)(?:\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت|سلامت|پشتیبان|سفارش‌ها|سفارش‌های‌من|جستجو|جستجوی‌آهنگ)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
