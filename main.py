@@ -93,6 +93,9 @@ def init_db():
         CREATE TABLE IF NOT EXISTS skip_votes(id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id INTEGER NOT NULL,queue_id INTEGER NOT NULL,user_id INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(chat_id,queue_id,user_id));
         CREATE INDEX IF NOT EXISTS idx_skip_votes_queue ON skip_votes(chat_id,queue_id);
         """)
+        con.execute("""DELETE FROM queue WHERE id NOT IN
+                       (SELECT MIN(id) FROM queue GROUP BY chat_id,file_id)""")
+        con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_unique_file ON queue(chat_id,file_id)")
 
 def setting(key, default=""):
     with db() as con:
@@ -385,12 +388,17 @@ async def announce(update, context):
     await reply(update,"📢 <b>اطلاعیه مدیریت</b>\n\n"+html.escape(body),parse_mode=ParseMode.HTML)
 
 async def group_admin(update, context):
-    uid=update.effective_user.id; chat=update.effective_chat.id
-    if admin(uid): return True
+    """Only Telegram's role in this exact chat grants group-admin powers."""
+    user = update.effective_user
+    chat = update.effective_chat
+    if not user or not chat or chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP):
+        return False
     try:
-        member=await context.bot.get_chat_member(chat,uid)
-        return member.status in ("administrator","creator")
-    except Exception: return False
+        member = await context.bot.get_chat_member(chat.id, user.id)
+        return member.status in ("administrator", "creator")
+    except Exception:
+        log.exception("Could not verify group administrator | chat=%s user=%s", chat.id, user.id)
+        return False
 
 def audio_of(message):
     media=message.audio or message.voice or (message.document if message.document and (message.document.mime_type or "").startswith("audio/") else None)
