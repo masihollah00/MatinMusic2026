@@ -369,11 +369,11 @@ async def stats(update, context):
     hours, rem = divmod(uptime, 3600)
     minutes = rem // 60
     await reply(update,
-        "📊 <b>گزارش مدیریتی MATIN MUSIC</b>\\n━━━━━━━━━━━━━━━━━━━━"
-        f"\\n👤 کاربران ثبت‌شده: <b>{users:,}</b>\\n👥 گروه‌های ثبت‌شده: <b>{groups:,}</b>"
-        f"\\n💎 اشتراک‌های فعال: <b>{subs:,}</b>\\n🧾 سفارش‌های در انتظار: <b>{pending:,}</b>"
-        f"\\n✅ سفارش‌های تأییدشده: <b>{approved:,}</b>\\n🎧 درخواست‌های ۲۴ ساعت: <b>{requests:,}</b>"
-        f"\\n📚 موارد داخل صف‌ها: <b>{queued:,}</b>\\n⏱ زمان فعالیت این اجرا: <b>{hours} ساعت و {minutes} دقیقه</b>",
+        "📊 <b>گزارش مدیریتی MATIN MUSIC</b>\n━━━━━━━━━━━━━━━━━━━━"
+        f"\n👤 کاربران ثبت‌شده: <b>{users:,}</b>\n👥 گروه‌های ثبت‌شده: <b>{groups:,}</b>"
+        f"\n💎 اشتراک‌های فعال: <b>{subs:,}</b>\n🧾 سفارش‌های در انتظار: <b>{pending:,}</b>"
+        f"\n✅ سفارش‌های تأییدشده: <b>{approved:,}</b>\n🎧 درخواست‌های ۲۴ ساعت: <b>{requests:,}</b>"
+        f"\n📚 موارد داخل صف‌ها: <b>{queued:,}</b>\n⏱ زمان فعالیت این اجرا: <b>{hours} ساعت و {minutes} دقیقه</b>",
         parse_mode=ParseMode.HTML)
 
 
@@ -384,7 +384,7 @@ async def health_cmd(update, context):
             users = con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         if integrity != "ok":
             raise RuntimeError(integrity)
-        await reply(update, f"🟢 <b>وضعیت سرویس: سالم</b>\\nپایگاه داده: تأیید شد\\nکاربران ثبت‌شده: {users:,}\\nنسخه: Token Bot API", parse_mode=ParseMode.HTML)
+        await reply(update, f"🟢 <b>وضعیت سرویس: سالم</b>\nپایگاه داده: تأیید شد\nکاربران ثبت‌شده: {users:,}\nنسخه: Token Bot API", parse_mode=ParseMode.HTML)
     except Exception:
         log.exception("Health check failed")
         await reply(update, "🔴 بررسی سلامت با خطا روبه‌رو شد؛ مدیر سامانه باید گزارش هاست را بررسی کند.")
@@ -397,7 +397,7 @@ async def backup_cmd(update, context):
         path = create_database_backup()
         with path.open("rb") as stream:
             await context.bot.send_document(chat_id=update.effective_user.id, document=stream,
-                filename=path.name, caption="🛡 نسخه پشتیبان پایگاه داده MATIN MUSIC\\nاعتبار فایل با بررسی SQLite تأیید شده است.")
+                filename=path.name, caption="🛡 نسخه پشتیبان پایگاه داده MATIN MUSIC\nاعتبار فایل با بررسی SQLite تأیید شده است.")
         audit(update.effective_user.id, "database_backup_created", None, path.name)
         await reply(update, "✅ نسخه پشتیبان ساخته و به گفتگوی خصوصی مالک ارسال شد.")
     except Exception:
@@ -417,7 +417,7 @@ async def orders_cmd(update, context):
     lines = ["🧾 <b>آخرین سفارش‌های MATIN VIP</b>"]
     for row in rows:
         lines.append(f"#{row['id']} • کاربر <code>{row['user_id']}</code> • {row['plan_months']} ماه • {row['amount_toman']:,} تومان • {labels.get(row['status'], row['status'])}")
-    await reply(update, "\\n".join(lines), parse_mode=ParseMode.HTML)
+    await reply(update, "\n".join(lines), parse_mode=ParseMode.HTML)
 
 
 async def myorders_cmd(update, context):
@@ -430,8 +430,8 @@ async def myorders_cmd(update, context):
     labels = {"pending": "در انتظار بررسی مالک", "approved": "تأیید و فعال‌شده", "rejected": "ردشده", "owner_unreachable": "ثبت شده؛ اعلان به مالک ناموفق"}
     lines = ["🧾 <b>پیگیری سفارش‌های شما</b>"]
     for row in rows:
-        lines.append(f"#{row['id']} • پلن {row['plan_months']} ماهه • {row['amount_toman']:,} تومان\\nوضعیت: <b>{labels.get(row['status'], row['status'])}</b>")
-    await reply(update, "\\n\\n".join(lines), parse_mode=ParseMode.HTML)
+        lines.append(f"#{row['id']} • پلن {row['plan_months']} ماهه • {row['amount_toman']:,} تومان\nوضعیت: <b>{labels.get(row['status'], row['status'])}</b>")
+    await reply(update, "\n\n".join(lines), parse_mode=ParseMode.HTML)
 
 
 async def prices(update, context):
@@ -906,7 +906,7 @@ def main():
          .build())
     for names,fn in [
         (["start","menu"],start),(["help","راهنما"],help_cmd),(["vip"],vip_cmd),(["status"],status_cmd),
-        (["buy"],buy_cmd),(["grant"],grant_months),(["grantdays"],grant_days),(["شارژ","فعال‌سازی"],grant_days),
+        (["buy"],buy_cmd),(["health"],health_cmd),(["backup"],backup_cmd),(["orders"],orders_cmd),(["myorders"],myorders_cmd),(["grant"],grant_months),(["grantdays"],grant_days),(["شارژ","فعال‌سازی"],grant_days),
         (["revoke","لغو"],revoke),(["adminadd","افزودن‌مدیر"],adminadd),(["adminremove","حذف‌مدیر"],adminremove),
         (["stats","آمار"],stats),(["setprices"],prices),(["announce","اطلاعیه"],announce),
         (["queue","صف"],queue_cmd),(["skip","بعدی"],skip),(["remove","حذف‌ازصف"],remove),
@@ -936,12 +936,13 @@ def main():
             "حذف‌پلی‌لیست": delete_playlist, "تغییرنام‌پلی‌لیست": rename_playlist,
             "حذف‌آهنگ‌ازپلی‌لیست": remove_playlist_track, "حذف‌علاقه‌مندی": remove_favorite,
             "پروفایل": profile, "آمارگروه": group_leaderboard, "تنظیم‌قیمت": prices, "رأی‌بعدی": vote_skip, "محدودیت": group_limit,
+            "سلامت": health_cmd, "پشتیبان": backup_cmd, "سفارش‌ها": orders_cmd, "سفارش‌های‌من": myorders_cmd,
         }
         fn = aliases.get(parts[0])
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت)(?:\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت|سلامت|پشتیبان|سفارش‌ها|سفارش‌های‌من)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
