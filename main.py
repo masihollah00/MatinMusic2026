@@ -11,6 +11,7 @@ from contextlib import contextmanager
 import os
 import re
 import sqlite3
+import shutil
 import time
 from pathlib import Path
 from typing import Optional
@@ -30,6 +31,7 @@ DATA.mkdir(exist_ok=True)
 _db_env = os.getenv("DB_PATH", "").strip()
 DB_PATH = Path(_db_env).expanduser() if _db_env else DATA / "matinmusic.sqlite3"
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+STARTED_AT = time.time()
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = 8551698739
 MAX_QUEUE = 30
@@ -117,6 +119,31 @@ def audit(actor, action, target=None, details=""):
     with db() as con:
         con.execute("INSERT INTO audit(actor_id,action,target_id,details,created_at) VALUES(?,?,?,?,?)",
                     (actor,action,target,details[:400],int(time.time())))
+
+def create_database_backup(keep=7):
+    """Create a consistent SQLite snapshot, including committed WAL content."""
+    backup_dir = Path(DB_PATH).parent / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    target = backup_dir / f"matinmusic-{stamp}.sqlite3"
+    source = sqlite3.connect(str(DB_PATH), timeout=30)
+    destination = sqlite3.connect(str(target))
+    try:
+        source.backup(destination)
+        result = destination.execute("PRAGMA quick_check").fetchone()[0]
+        if result != "ok":
+            raise RuntimeError(f"Backup integrity check failed: {result}")
+    finally:
+        destination.close()
+        source.close()
+    backups = sorted(backup_dir.glob("matinmusic-*.sqlite3"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in backups[max(1, int(keep)):] :
+        try:
+            old.unlink()
+        except OSError:
+            log.warning("Could not remove old backup: %s", old)
+    return target
+
 
 def register(update):
     u = update.effective_user
