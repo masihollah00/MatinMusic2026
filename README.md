@@ -26,7 +26,7 @@ The owner Telegram ID is fixed in code as `8551698739`.
 - Add audio to a playlist by replying to an audio message; list, send (up to 10 audio messages per request), and delete personal playlists; rename a playlist and remove an individual track by its displayed number
 - Personal profile with request, favourite, playlist and VIP-day counts; group leaderboard for the top requesters in the last 30 days
 - Reply to an audio file with `پخش` in a group: the bot sends the first queued file as a normal group audio message when it has permission
-- VIP order ledger with owner approval/rejection buttons and an owner dashboard for pending orders; owner can update all five plan prices with `/setprices 70000 140000 210000 420000 840000`
+- VIP order ledger with owner approval/rejection buttons and an owner dashboard for pending orders; checkout from groups is redirected to the bot's private chat, orders are sent privately to the owner, and users can track their own orders; owner can update all five plan prices with `/setprices 70000 140000 210000 420000 840000`
 - Mini App command search/copy catalogue and priced VIP plans
 - Automated Python compile and regression tests through GitHub Actions
 
@@ -34,7 +34,7 @@ The owner Telegram ID is fixed in code as `8551698739`.
 
 - Live streaming inside Telegram group voice chats (requires MTProto player account/API credentials and PyTgCalls)
 - Automatic voice-chat creation/joining and stream controls
-- Online music title search/catalogue
+- Keyless Apple Music catalogue search via `/search` or `جستجو <term>`, with official short preview links only (no full-track download)
 - Automatic stream-end queue advancement (manual skip currently sends the next queued audio message)
 - Online payments and server-side payment verification
 - Advanced playlist playback and premium entitlement enforcement
