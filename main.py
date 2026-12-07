@@ -285,6 +285,27 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def help_cmd(update, context):
     register(update); await reply(update, HELP, parse_mode=ParseMode.HTML)
 
+async def ping_cmd(update, context):
+    started = time.monotonic()
+    try:
+        with db() as con:
+            con.execute("SELECT 1").fetchone()
+        db_state = "سالم"
+    except Exception:
+        log.exception("Ping database check failed")
+        db_state = "خطا"
+    latency = round((time.monotonic() - started) * 1000)
+    uptime = int(time.time() - STARTED_AT)
+    hours, rem = divmod(uptime, 3600)
+    minutes, seconds = divmod(rem, 60)
+    await reply(update,
+        "🏓 <b>MATIN MUSIC | گزارش اتصال</b>\\n"
+        "━━━━━━━━━━━━━━━━━━━━\\n"
+        f"🟢 ربات: آنلاین\\n⚡ پاسخ‌گویی: {latency} ms\\n"
+        f"🗄 پایگاه داده: {db_state}\\n"
+        f"⏱ زمان فعالیت: {hours:02}:{minutes:02}:{seconds:02}",
+        parse_mode=ParseMode.HTML)
+
 async def vip_cmd(update, context):
     register(update)
     exp=expiry(update.effective_user.id)
@@ -570,6 +591,13 @@ def audio_of(message):
     if not media: return None
     return media.file_id, (getattr(media,"title",None) or getattr(media,"file_name",None) or "فایل صوتی"), int(getattr(media,"duration",0) or 0)
 
+def player_keyboard():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("⏭ آهنگ بعدی", callback_data="player:next"),
+         InlineKeyboardButton("📋 مشاهده صف", callback_data="player:queue")],
+        [InlineKeyboardButton("⭐ ذخیره در علاقه‌مندی‌ها", callback_data="player:favorite")]
+    ])
+
 async def play_file(update, context):
     register(update)
     msg=update.effective_message
@@ -608,7 +636,7 @@ async def play_file(update, context):
     # Bot API can resend an audio file as a message; it cannot stream into a voice chat.
     if pos==1:
         try:
-            await context.bot.send_audio(chat_id=msg.chat_id,audio=fid,caption="🎵 MATIN MUSIC — فایل درخواستی")
+            await context.bot.send_audio(chat_id=msg.chat_id,audio=fid,caption="🎵 MATIN MUSIC | در حال ارسال درخواست صوتی",reply_markup=player_keyboard())
         except Exception as exc:
             log.exception("send_audio failed")
             await reply(update,"درخواست در صف ثبت شد؛ ارسال فایل ناموفق بود. بررسی دسترسی ربات لازم است.")
@@ -646,7 +674,7 @@ async def remove_queue(update, context, first=False, clear=False):
                 next_track=con.execute("SELECT file_id,title FROM queue WHERE chat_id=? ORDER BY id LIMIT 1",(chat,)).fetchone()
     if first and next_track:
         try:
-            await context.bot.send_audio(chat_id=chat,audio=next_track["file_id"],caption="🎵 MATIN MUSIC — درخواست بعدی صف")
+            await context.bot.send_audio(chat_id=chat,audio=next_track["file_id"],caption="🎵 MATIN MUSIC | درخواست بعدی صف",reply_markup=player_keyboard())
         except Exception:
             log.exception("Could not send next queued audio")
             await reply(update,"⚠️ مورد قبلی از صف حذف شد، اما ارسال فایل بعدی ناموفق بود. دسترسی ارسال فایل ربات را بررسی کن.")
@@ -697,7 +725,7 @@ async def vote_skip(update, context):
         await reply(update,"ℹ️ صف هم‌زمان تغییر کرد؛ رأی‌گیری قبلی بسته شد."); return
     if next_track:
         try:
-            await context.bot.send_audio(chat_id=chat.id,audio=next_track["file_id"],caption="🎵 MATIN MUSIC — آهنگ بعدی صف")
+            await context.bot.send_audio(chat_id=chat.id,audio=next_track["file_id"],caption="🎵 MATIN MUSIC | آهنگ بعدی صف",reply_markup=player_keyboard())
         except Exception:
             log.exception("Could not send next audio after skip vote")
             await reply(update,"⚠️ رأی‌ها به حد نصاب رسید و آهنگ قبلی از صف خارج شد؛ ارسال آهنگ بعدی ناموفق بود.")
@@ -915,6 +943,28 @@ async def group_leaderboard(update, context):
 async def callback(update, context):
     q=update.callback_query
     uid=q.from_user.id; key=q.data
+    if key == "player:queue":
+        chat_id = q.message.chat_id
+        with db() as con:
+            rows = con.execute("SELECT title,requester_name FROM queue WHERE chat_id=? ORDER BY id LIMIT 15",(chat_id,)).fetchall()
+        await q.answer("صف به‌روزرسانی شد.")
+        body = "🎼 <b>صف پخش MATIN MUSIC</b>\\n" + ("\\n".join(f"{i}. {html.escape(row['title'])} — {html.escape(row['requester_name'])}" for i,row in enumerate(rows,1)) if rows else "صف در حال حاضر خالی است.")
+        await context.bot.send_message(chat_id=chat_id,text=body,parse_mode=ParseMode.HTML,reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 به‌روزرسانی صف",callback_data="player:queue")]]))
+        return
+    if key == "player:favorite":
+        media = getattr(q.message,"audio",None) or getattr(q.message,"voice",None)
+        if not media:
+            await q.answer("فایل صوتی این پیام در دسترس نیست.",show_alert=True); return
+        title = getattr(media,"title",None) or getattr(media,"file_name",None) or "فایل صوتی"
+        with db() as con:
+            cur = con.execute("INSERT OR IGNORE INTO favorites(user_id,file_id,title,duration,created_at) VALUES(?,?,?,?,?)",
+                (uid,media.file_id,title,int(getattr(media,"duration",0) or 0),int(time.time())))
+        await q.answer("به علاقه‌مندی‌ها اضافه شد." if cur.rowcount else "این فایل قبلاً ذخیره شده است.",show_alert=True)
+        return
+    if key == "player:next":
+        await q.answer("در حال بررسی دسترسی و رفتن به درخواست بعدی…")
+        await skip(update,context)
+        return
     if key.startswith("vipapprove:") or key.startswith("vipreject:"):
         if not owner(uid):
             await q.answer("فقط مالک می‌تواند سفارش را بررسی کند.",show_alert=True); return
@@ -1014,12 +1064,15 @@ def main():
         valid_names = [name for name in names if re.fullmatch(r"[a-z0-9_]{1,32}", name)]
         if valid_names:
             app.add_handler(CommandHandler(valid_names,fn))
+    app.add_handler(CommandHandler("panel", start))
+    app.add_handler(CommandHandler("ping", ping_cmd))
     async def persian_router(update, context):
         parts = (update.effective_message.text or "").strip().split()
         if not parts:
             return
+        raw = parts[0].replace("ي","ی").replace("ك","ک").replace("\u200c","")
         aliases = {
-            "راهنما": help_cmd, "وی‌آی‌پی": vip_cmd, "وضعیت": status_cmd, "اشتراک": vip_cmd, "خرید": buy_cmd, "پنل": start, "منو": start,
+            "راهنما": help_cmd, "وی‌آی‌پی": vip_cmd, "وضعیت": status_cmd, "اشتراک": vip_cmd, "خرید": buy_cmd, "پنل": start, "منو": start, "پینگ": ping_cmd,
             "شارژ": grant_days, "فعال‌سازی": grant_months, "لغو": revoke,
             "افزودن‌مدیر": adminadd, "حذف‌مدیر": adminremove, "آمار": stats,
             "اطلاعیه": announce, "صف": queue_cmd, "بعدی": skip,
@@ -1032,11 +1085,11 @@ def main():
             "پروفایل": profile, "آمارگروه": group_leaderboard, "تنظیم‌قیمت": prices, "رأی‌بعدی": vote_skip, "محدودیت": group_limit,
             "سلامت": health_cmd, "پشتیبان": backup_cmd, "سفارش‌ها": orders_cmd, "سفارش‌های‌من": myorders_cmd, "جستجو": music_search, "جستجوی‌آهنگ": music_search,
         }
-        fn = aliases.get(parts[0])
+        fn = aliases.get(raw)
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت|سلامت|پشتیبان|سفارش‌ها|سفارش‌های‌من|جستجو|جستجوی‌آهنگ)(?:\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|پینگ|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت|سلامت|پشتیبان|سفارش‌ها|سفارش‌های‌من|جستجو|جستجوی‌آهنگ)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
