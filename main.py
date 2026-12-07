@@ -356,12 +356,83 @@ async def adminremove(update, context): await manage_admin(update,context,False)
 
 async def stats(update, context):
     if not await owner_guard(update): return
+    now = int(time.time())
     with db() as con:
         users=con.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
         groups=con.execute("SELECT COUNT(*) n FROM groups").fetchone()["n"]
-        subs=con.execute("SELECT COUNT(*) n FROM subscriptions WHERE status='active' AND expires_at>?",(int(time.time()),)).fetchone()["n"]
+        subs=con.execute("SELECT COUNT(*) n FROM subscriptions WHERE status='active' AND expires_at>?",(now,)).fetchone()["n"]
         queued=con.execute("SELECT COUNT(*) n FROM queue").fetchone()["n"]
-    await reply(update,f"📊 کاربران: {users}\n👥 گروه‌ها: {groups}\n💎 اشتراک فعال: {subs}\n🎧 صف‌ها: {queued}")
+        pending=con.execute("SELECT COUNT(*) n FROM vip_orders WHERE status='pending'").fetchone()["n"]
+        approved=con.execute("SELECT COUNT(*) n FROM vip_orders WHERE status='approved'").fetchone()["n"]
+        requests=con.execute("SELECT COUNT(*) n FROM request_history WHERE created_at>=?",(now-86400,)).fetchone()["n"]
+    uptime = max(0, int(time.time() - STARTED_AT))
+    hours, rem = divmod(uptime, 3600)
+    minutes = rem // 60
+    await reply(update,
+        "📊 <b>گزارش مدیریتی MATIN MUSIC</b>\\n━━━━━━━━━━━━━━━━━━━━"
+        f"\\n👤 کاربران ثبت‌شده: <b>{users:,}</b>\\n👥 گروه‌های ثبت‌شده: <b>{groups:,}</b>"
+        f"\\n💎 اشتراک‌های فعال: <b>{subs:,}</b>\\n🧾 سفارش‌های در انتظار: <b>{pending:,}</b>"
+        f"\\n✅ سفارش‌های تأییدشده: <b>{approved:,}</b>\\n🎧 درخواست‌های ۲۴ ساعت: <b>{requests:,}</b>"
+        f"\\n📚 موارد داخل صف‌ها: <b>{queued:,}</b>\\n⏱ زمان فعالیت این اجرا: <b>{hours} ساعت و {minutes} دقیقه</b>",
+        parse_mode=ParseMode.HTML)
+
+
+async def health_cmd(update, context):
+    try:
+        with db() as con:
+            integrity = con.execute("PRAGMA quick_check").fetchone()[0]
+            users = con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        if integrity != "ok":
+            raise RuntimeError(integrity)
+        await reply(update, f"🟢 <b>وضعیت سرویس: سالم</b>\\nپایگاه داده: تأیید شد\\nکاربران ثبت‌شده: {users:,}\\nنسخه: Token Bot API", parse_mode=ParseMode.HTML)
+    except Exception:
+        log.exception("Health check failed")
+        await reply(update, "🔴 بررسی سلامت با خطا روبه‌رو شد؛ مدیر سامانه باید گزارش هاست را بررسی کند.")
+
+
+async def backup_cmd(update, context):
+    if not await owner_guard(update):
+        return
+    try:
+        path = create_database_backup()
+        with path.open("rb") as stream:
+            await context.bot.send_document(chat_id=update.effective_user.id, document=stream,
+                filename=path.name, caption="🛡 نسخه پشتیبان پایگاه داده MATIN MUSIC\\nاعتبار فایل با بررسی SQLite تأیید شده است.")
+        audit(update.effective_user.id, "database_backup_created", None, path.name)
+        await reply(update, "✅ نسخه پشتیبان ساخته و به گفتگوی خصوصی مالک ارسال شد.")
+    except Exception:
+        log.exception("Database backup failed")
+        await reply(update, "❌ تهیه نسخه پشتیبان ناموفق بود؛ فضای دیسک و مجوز نوشتن هاست را بررسی کن.")
+
+
+async def orders_cmd(update, context):
+    if not await owner_guard(update):
+        return
+    with db() as con:
+        rows = con.execute("SELECT id,user_id,plan_months,amount_toman,status FROM vip_orders ORDER BY created_at DESC LIMIT 15").fetchall()
+    if not rows:
+        await reply(update, "🧾 هنوز سفارشی ثبت نشده است.")
+        return
+    labels = {"pending": "در انتظار", "approved": "تأییدشده", "rejected": "ردشده", "owner_unreachable": "اعلان ناموفق"}
+    lines = ["🧾 <b>آخرین سفارش‌های MATIN VIP</b>"]
+    for row in rows:
+        lines.append(f"#{row['id']} • کاربر <code>{row['user_id']}</code> • {row['plan_months']} ماه • {row['amount_toman']:,} تومان • {labels.get(row['status'], row['status'])}")
+    await reply(update, "\\n".join(lines), parse_mode=ParseMode.HTML)
+
+
+async def myorders_cmd(update, context):
+    user = update.effective_user
+    with db() as con:
+        rows = con.execute("SELECT id,plan_months,amount_toman,status FROM vip_orders WHERE user_id=? ORDER BY created_at DESC LIMIT 5", (user.id,)).fetchall()
+    if not rows:
+        await reply(update, "🧾 برای حساب شما هنوز سفارشی ثبت نشده است. برای شروع از «خرید» یا /buy استفاده کن.")
+        return
+    labels = {"pending": "در انتظار بررسی مالک", "approved": "تأیید و فعال‌شده", "rejected": "ردشده", "owner_unreachable": "ثبت شده؛ اعلان به مالک ناموفق"}
+    lines = ["🧾 <b>پیگیری سفارش‌های شما</b>"]
+    for row in rows:
+        lines.append(f"#{row['id']} • پلن {row['plan_months']} ماهه • {row['amount_toman']:,} تومان\\nوضعیت: <b>{labels.get(row['status'], row['status'])}</b>")
+    await reply(update, "\\n\\n".join(lines), parse_mode=ParseMode.HTML)
+
 
 async def prices(update, context):
     if not await owner_guard(update): return
