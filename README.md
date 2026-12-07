@@ -34,7 +34,7 @@ The owner Telegram ID is fixed in code as `8551698739`.
 
 - Live streaming inside Telegram group voice chats (requires MTProto player account/API credentials and PyTgCalls)
 - Automatic voice-chat creation/joining and stream controls
-- Keyless Apple Music catalogue search via `/search` or `جستجو <term>`, with official short preview links only (no full-track download)
+- Live voice-chat streaming and full-track music playback/search
 - Automatic stream-end queue advancement (manual skip currently sends the next queued audio message)
 - Online payments and server-side payment verification
 - Advanced playlist playback and premium entitlement enforcement
