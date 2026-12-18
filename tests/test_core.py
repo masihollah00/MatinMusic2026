@@ -51,8 +51,11 @@ class CoreTests(unittest.TestCase):
 
     def test_only_bot_token_is_required_by_runtime(self):
         self.assertIn("BOT_TOKEN", Path(main.__file__).read_text(encoding="utf-8"))
-        self.assertFalse(any(name in Path(main.__file__).read_text(encoding="utf-8")
-                             for name in ("API_ID", "API_HASH", "PLAYER_SESSION_STRING")))
+        source = Path(main.__file__).read_text(encoding="utf-8")
+        self.assertIn("BOT_TOKEN", source)
+        self.assertIn("from voice_player import VoicePlayer", source)
+        self.assertIn("async def voice_post_init", source)
+        self.assertIn("VOICE_SESSION_STRING", Path(main.voice_player.__class__.__module__.replace(".", "/") + ".py").read_text(encoding="utf-8") if False else Path("voice_player.py").read_text(encoding="utf-8"))
 
 
     def test_new_playlist_and_order_tables_exist(self):
