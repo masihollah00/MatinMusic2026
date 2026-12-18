@@ -641,6 +641,9 @@ async def play_file(update, context):
                     (msg.chat_id,update.effective_user.id,title,now))
         pos=con.execute("SELECT COUNT(*) n FROM queue WHERE chat_id=? AND id<=?",(msg.chat_id,cur.lastrowid)).fetchone()["n"]
     # Bot API can resend an audio file as a message; it cannot stream into a voice chat.
+    if pos==1 and voice_player.ready:
+        try: await voice_player.play_file_id(context.bot,msg.chat_id,fid)
+        except Exception: log.warning("Live voice auto-start unavailable; request remains queued",exc_info=True)
     if pos==1:
         try:
             await context.bot.send_audio(chat_id=msg.chat_id,audio=fid,caption="🎵 MATIN MUSIC | در حال ارسال درخواست صوتی",reply_markup=player_keyboard())
@@ -739,6 +742,9 @@ async def vote_skip(update, context):
     if not advanced:
         await reply(update,"ℹ️ صف هم‌زمان تغییر کرد؛ رأی‌گیری قبلی بسته شد."); return
     if next_track:
+        if voice_player.ready:
+            try: await voice_player.play_file_id(context.bot,chat.id,next_track["file_id"])
+            except Exception: log.exception("Voice playback after vote skip failed")
         try:
             await context.bot.send_audio(chat_id=chat.id,audio=next_track["file_id"],caption="🎵 MATIN MUSIC | آهنگ بعدی صف",reply_markup=player_keyboard())
         except Exception:
