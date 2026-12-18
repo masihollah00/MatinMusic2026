@@ -26,6 +26,8 @@ jobs:
           grep -q 'from voice_player import VoicePlayer' main.py
           grep -q 'VOICE_SESSION_STRING' voice_player.py
           grep -q 'vstart_cmd' main.py
+      - name: Verify voice streaming dependencies
+        run: python -c "from pyrogram import Client; from pytgcalls.types import AudioPiped; import imageio_ffmpeg; print('Voice dependencies OK')"
       - name: Validate Mini App JavaScript and feature count
         run: |
           python - <<'PY'
