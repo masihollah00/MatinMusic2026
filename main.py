@@ -48,7 +48,14 @@ MINI_APP_URL = os.getenv("MINI_APP_URL", "https://masihollah00.github.io/MatinMu
 PRICE_DEFAULT = "۱ ماهه: ۷۰٬۰۰۰ تومان | ۲ ماهه: ۱۴۰٬۰۰۰ تومان | ۳ ماهه: ۲۱۰٬۰۰۰ تومان | ۶ ماهه: ۴۲۰٬۰۰۰ تومان | ۱۲ ماهه: ۸۴۰٬۰۰۰ تومان"
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(),
                     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
-log = logging.getLogger("matinmusic.token")
+log = logging.getLogger("matinmusic")
+from voice_player import VoicePlayer
+voice_player = VoicePlayer()
+async def voice_post_init(application):
+    try: await voice_player.start()
+    except Exception: log.exception("Voice engine initialization failed; Bot API will continue")
+async def voice_post_shutdown(application):
+    await voice_player.stop()
 
 @contextmanager
 def db():
@@ -672,6 +679,14 @@ async def remove_queue(update, context, first=False, clear=False):
             con.execute("DELETE FROM skip_votes WHERE chat_id=? AND queue_id=?",(chat,row["id"]))
             if first:
                 next_track=con.execute("SELECT file_id,title FROM queue WHERE chat_id=? ORDER BY id LIMIT 1",(chat,)).fetchone()
+    if clear and voice_player.ready:
+        try: await voice_player.leave(chat)
+        except Exception: log.exception("Voice stop after clear failed")
+    if first and voice_player.ready:
+        try:
+            if next_track: await voice_player.play_file_id(context.bot,chat,next_track["file_id"])
+            else: await voice_player.leave(chat)
+        except Exception: log.exception("Voice queue advance failed")
     if first and next_track:
         try:
             await context.bot.send_audio(chat_id=chat,audio=next_track["file_id"],caption="🎵 MATIN MUSIC | درخواست بعدی صف",reply_markup=player_keyboard())
@@ -760,8 +775,31 @@ async def group_limit(update, context):
     await reply(update,f"✅ محدودیت ذخیره شد؛ هر کاربر حداکثر {limit} درخواست در ۱۰ دقیقه می‌تواند ثبت کند.")
 
 async def clear(update, context): await remove_queue(update,context,clear=True)
+async def vstart_cmd(update, context):
+    chat=update.effective_chat
+    if chat.type not in (ChatType.GROUP,ChatType.SUPERGROUP):
+        await reply(update,"این فرمان را داخل گروه اجرا کن."); return
+    if not voice_player.ready:
+        await reply(update,"⚠️ موتور ویس‌چت آماده نیست؛ API_ID، API_HASH، VOICE_SESSION_STRING و FFmpeg را بررسی کن."); return
+    with db() as con:
+        track=con.execute("SELECT file_id,title FROM queue WHERE chat_id=? ORDER BY id LIMIT 1",(chat.id,)).fetchone()
+    if not track:
+        await reply(update,"صف خالی است؛ ابتدا یک فایل صوتی به صف اضافه کن."); return
+    try:
+        await voice_player.play_file_id(context.bot,chat.id,track["file_id"])
+        await reply(update,f"🔊 پخش زنده آغاز شد: {html.escape(track['title'])}",parse_mode=ParseMode.HTML)
+    except Exception:
+        log.exception("Voice-chat start failed")
+        await reply(update,"❌ پخش شروع نشد. باید ویس‌چت گروه از قبل فعال باشد و حساب پخش‌کننده عضو گروه باشد.")
+async def vstop_cmd(update, context):
+    if not voice_player.ready:
+        await reply(update,"موتور ویس‌چت پیکربندی نشده است."); return
+    await voice_player.leave(update.effective_chat.id)
+    await reply(update,"⏹ پخش زنده متوقف شد.")
+async def vstatus_cmd(update, context):
+    await reply(update,"🎚 موتور ویس‌چت: "+("آماده" if voice_player.ready else "غیرفعال؛ session یا FFmpeg تنظیم نیست"))
 async def stop_cmd(update, context):
-    await reply(update,"ℹ️ در نسخه فعلی، ربات فایل صوتی را به‌صورت پیام عادی ارسال می‌کند و پخش زنده‌ای برای توقف ندارد. برای حذف درخواست‌های بعدی صف از «پاکسازی» استفاده کن.")
+    await vstop_cmd(update, context)
 async def remove(update, context): await remove_queue(update,context)
 
 
@@ -1047,7 +1085,7 @@ def main():
     init_db()
     app=(Application.builder().token(BOT_TOKEN)
          .connect_timeout(20).read_timeout(40).write_timeout(40).pool_timeout(10)
-         .build())
+         .post_init(voice_post_init).post_shutdown(voice_post_shutdown).build())
     for names,fn in [
         (["start","menu"],start),(["help","راهنما"],help_cmd),(["vip"],vip_cmd),(["status"],status_cmd),
         (["buy"],buy_cmd),(["search"],music_search),(["health"],health_cmd),(["backup"],backup_cmd),(["orders"],orders_cmd),(["myorders"],myorders_cmd),(["grant"],grant_months),(["grantdays"],grant_days),(["شارژ","فعال‌سازی"],grant_days),
@@ -1066,6 +1104,9 @@ def main():
             app.add_handler(CommandHandler(valid_names,fn))
     app.add_handler(CommandHandler("panel", start))
     app.add_handler(CommandHandler("ping", ping_cmd))
+    app.add_handler(CommandHandler("vstart", vstart_cmd))
+    app.add_handler(CommandHandler("vstop", vstop_cmd))
+    app.add_handler(CommandHandler("vstatus", vstatus_cmd))
     async def persian_router(update, context):
         parts = (update.effective_message.text or "").strip().split()
         if not parts:
@@ -1083,13 +1124,13 @@ def main():
             "حذف‌پلی‌لیست": delete_playlist, "تغییرنام‌پلی‌لیست": rename_playlist,
             "حذف‌آهنگ‌ازپلی‌لیست": remove_playlist_track, "حذف‌علاقه‌مندی": remove_favorite,
             "پروفایل": profile, "آمارگروه": group_leaderboard, "تنظیم‌قیمت": prices, "رأی‌بعدی": vote_skip, "محدودیت": group_limit,
-            "سلامت": health_cmd, "پشتیبان": backup_cmd, "سفارش‌ها": orders_cmd, "سفارش‌های‌من": myorders_cmd, "جستجو": music_search, "جستجوی‌آهنگ": music_search,
+            "شروع‌ویس": vstart_cmd, "توقف‌ویس": vstop_cmd, "وضعیت‌ویس": vstatus_cmd, "سلامت": health_cmd, "پشتیبان": backup_cmd, "سفارش‌ها": orders_cmd, "سفارش‌های‌من": myorders_cmd, "جستجو": music_search, "جستجوی‌آهنگ": music_search,
         }
         fn = aliases.get(raw)
         if fn:
             from types import SimpleNamespace
             await fn(update, SimpleNamespace(args=parts[1:], bot=context.bot))
-    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|پینگ|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت|سلامت|پشتیبان|سفارش‌ها|سفارش‌های‌من|جستجو|جستجوی‌آهنگ)(?:\s+.*)?$"), persian_router))
+    app.add_handler(MessageHandler(filters.Regex(r"^(راهنما|وی‌آی‌پی|وضعیت|اشتراک|خرید|پنل|منو|پینگ|شارژ|فعال‌سازی|لغو|افزودن‌مدیر|حذف‌مدیر|آمار|اطلاعیه|صف|بعدی|حذف‌ازصف|پاکسازی|توقف|تنظیم‌قیمت|ذخیره|علاقه‌مندی|ساخت‌پلی‌لیست|پلی‌لیست‌ها|افزودن‌به‌پلی‌لیست|پخش‌پلی‌لیست|حذف‌پلی‌لیست|تغییرنام‌پلی‌لیست|حذف‌آهنگ‌ازپلی‌لیست|حذف‌علاقه‌مندی|پروفایل|آمارگروه|رأی‌بعدی|محدودیت|شروع‌ویس|توقف‌ویس|وضعیت‌ویس|سلامت|پشتیبان|سفارش‌ها|سفارش‌های‌من|جستجو|جستجوی‌آهنگ)(?:\s+.*)?$"), persian_router))
     app.add_handler(MessageHandler(filters.Regex(r"^(پخش)$") & filters.REPLY,play_file))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_error_handler(error_handler)
