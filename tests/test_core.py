@@ -55,7 +55,7 @@ class CoreTests(unittest.TestCase):
         self.assertIn("BOT_TOKEN", source)
         self.assertIn("from voice_player import VoicePlayer", source)
         self.assertIn("async def voice_post_init", source)
-        self.assertIn("VOICE_SESSION_STRING", Path(main.voice_player.__class__.__module__.replace(".", "/") + ".py").read_text(encoding="utf-8") if False else Path("voice_player.py").read_text(encoding="utf-8"))
+        self.assertIn("VOICE_SESSION_STRING", Path("voice_player.py").read_text(encoding="utf-8"))
 
 
     def test_new_playlist_and_order_tables_exist(self):
