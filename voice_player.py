@@ -13,6 +13,12 @@ class VoicePlayer:
     async def start(self):
         if not (self.api_id and self.api_hash and self.session):
             log.warning("Voice disabled: API_ID, API_HASH and VOICE_SESSION_STRING are required"); return
+        try:
+            import imageio_ffmpeg
+            ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+            os.environ["PATH"] = str(Path(ffmpeg_exe).parent) + os.pathsep + os.environ.get("PATH", "")
+        except Exception:
+            log.warning("Bundled FFmpeg could not be located")
         if not shutil.which("ffmpeg"):
             log.warning("Voice disabled: FFmpeg executable not found on PATH"); return
         from pyrogram import Client
