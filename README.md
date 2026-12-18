@@ -22,13 +22,15 @@ The `imageio-ffmpeg` package supplies an FFmpeg executable, so a separate system
 
 ## Live voice-chat playback
 
-1. Configure `BOT_TOKEN`, `API_ID`, `API_HASH`, and `VOICE_SESSION_STRING` in the host's private environment variables.
-2. The authorized player account must be a member of the target group.
-3. Start a Telegram group voice chat manually. The bot does not create one automatically.
-4. Add an audio file to the bot's group queue by replying to it with `پخش`.
-5. Use `/vstart` in the group to stream the first queued audio into the active voice chat.
-6. Use `/vstop` to leave the voice chat and `/vstatus` to check engine readiness.
-7. The manager-only `/skip` command advances the voice stream to the next queued file when the engine is ready.
+1. Keep `BOT_TOKEN`, `API_ID`, and `API_HASH` in the host's private environment variables.
+2. On a trusted local device, install the requirements and run `python generate_session.py`. Complete Telegram's login prompts locally; do not run this in a public terminal or share its output.
+3. Add the generated value as `VOICE_SESSION_STRING` in the host's private environment variables.
+4. The authorized player account must be a member of the target group.
+5. Start a Telegram group voice chat manually. The bot does not create one automatically.
+6. Add an audio file to the bot's group queue by replying to it with `پخش`.
+7. Use `/vstart` in the group to stream the first queued audio into the active voice chat.
+8. Use `/vstop` to leave the voice chat and `/vstatus` to check engine readiness.
+9. The manager-only `/skip` command advances the voice stream to the next queued file when the engine is ready.
 
 The Telegram Bot API file-download endpoint has file-size limitations. Large files may fail to download for streaming. The player account needs permission to join the active group call. Streaming cannot be confirmed until tested in the actual Wispbyte environment and a real group voice chat.
 
