@@ -1,2 +1,5 @@
 python-telegram-bot==21.11.1
 python-dotenv==1.0.1
+Pyrogram==2.0.106
+py-tgcalls==2.2.11
+TgCrypto==1.2.5
