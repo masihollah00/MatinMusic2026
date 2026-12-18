@@ -9,14 +9,16 @@ class VoicePlayer:
     def __init__(self):
         self.api_id=os.getenv("API_ID","").strip(); self.api_hash=os.getenv("API_HASH","").strip()
         self.session=os.getenv("VOICE_SESSION_STRING","").strip()
-        self.client=None; self.calls=None; self.ready=False; self._lock=asyncio.Lock(); self._files={}
+        self.client=None; self.calls=None; self.ready=False; self._lock=asyncio.Lock(); self._files={}; self._ffmpeg_dir=None
     async def start(self):
         if not (self.api_id and self.api_hash and self.session):
             log.warning("Voice disabled: API_ID, API_HASH and VOICE_SESSION_STRING are required"); return
         try:
             import imageio_ffmpeg
             ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-            os.environ["PATH"] = str(Path(ffmpeg_exe).parent) + os.pathsep + os.environ.get("PATH", "")
+            self._ffmpeg_dir = tempfile.mkdtemp(prefix="matin-ffmpeg-")
+            os.symlink(ffmpeg_exe, os.path.join(self._ffmpeg_dir, "ffmpeg"))
+            os.environ["PATH"] = self._ffmpeg_dir + os.pathsep + os.environ.get("PATH", "")
         except Exception:
             log.warning("Bundled FFmpeg could not be located")
         if not shutil.which("ffmpeg"):
@@ -61,3 +63,6 @@ class VoicePlayer:
         if self.client:
             try: await self.client.stop()
             except Exception: log.exception("Pyrogram shutdown failed")
+        if self._ffmpeg_dir:
+            shutil.rmtree(self._ffmpeg_dir, ignore_errors=True)
+            self._ffmpeg_dir=None
